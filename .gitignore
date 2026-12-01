@@ -1,0 +1,53 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Virtual Environment
+.venv/
+venv/
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets
+data/*
+!data/.gitkeep
+
+# AI Model Artifacts
+artifacts/*
+!artifacts/.gitkeep
+*.pt
+*.pth
+*.onnx
+
+# MLflow
+mlruns/
+mlartifacts/
+
+# Logs
+logs/
+*.log
+
+# Temporary Files
+tmp/
+temp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Apple Dataset
+/사과 데이터 1/
