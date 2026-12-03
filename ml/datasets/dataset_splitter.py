@@ -38,11 +38,14 @@ def load_original_dataset():
     df["label"] = df["label"].astype(int)
 
     # 다른 컴퓨터에서도 사용할 수 있도록 상대 경로 저장
-    df["file_path"] = df["file_path"].apply(
-        lambda path: Path(path)
-        .relative_to(PROJECT_ROOT)
-        .as_posix()
-    )
+    paths = [
+        Path("data/raw/apple_dataset/Original Image") / class_name / file_name
+        for class_name, file_name in zip(df["class_name"], df["file_name"])
+    ]
+    for path in paths:
+        if not (PROJECT_ROOT / path).is_file():
+            raise FileNotFoundError(PROJECT_ROOT / path)
+    df["file_path"] = [path.as_posix() for path in paths]
 
     df = df.sort_values("file_path").reset_index(drop=True)
 
@@ -74,9 +77,9 @@ def validate_splits(train_df, val_df, test_df):
     val_paths = set(val_df["file_path"])
     test_paths = set(test_df["file_path"])
 
-    assert train_paths.isdisjoint(val_paths)
-    assert train_paths.isdisjoint(test_paths)
-    assert val_paths.isdisjoint(test_paths)
+    unique_count = len(train_paths | val_paths | test_paths)
+    if unique_count != len(train_df) + len(val_df) + len(test_df):
+        raise ValueError("Duplicate image paths found in dataset splits.")
 
     print("No overlapping file paths found.")
 

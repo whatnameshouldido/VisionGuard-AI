@@ -40,3 +40,24 @@ Repository, and Worker layers.
 ## Development Status
 
 Currently under development.
+
+## Apple classifier training
+
+Run from the repository root with Python 3.11 and an environment containing
+PyTorch, torchvision, Pillow, pandas, and scikit-learn. Put the original apple
+images in `data/raw/apple_dataset/Original Image` and run the
+[dataset analysis notebook](notebooks/01_dataset_analysis.ipynb) to generate
+`artifacts/eda/image_metadata.csv`.
+
+```powershell
+$env:TORCH_HOME = Join-Path (Get-Location) 'artifacts/torch'
+python -m ml.datasets.dataset_splitter
+python -m ml.training.train_classifier --epochs 10 --batch-size 8
+```
+
+The splitter creates `data/processed/{train,val,test}.csv`. Training uses
+ImageNet-pretrained EfficientNet-B0 and selects the checkpoint by validation
+macro F1 before evaluating it on the test split. Each run saves `best.pt` and
+`metrics.json` under `artifacts/training/`. The first run downloads pretrained
+weights unless they are cached. Use `--no-pretrained` for an offline pipeline
+check.
