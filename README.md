@@ -72,3 +72,6 @@ python -m ml.evaluation.evaluate_classifier 'artifacts/training/<run-dir>/best.p
 The evaluator saves `best.test.json` next to the checkpoint. The report includes
 accuracy, macro F1, per-class metrics, the confusion matrix, and the rate of rotten
 apples predicted as fresh.
+
+See the [EfficientNet-B0 baseline report](docs/efficientnet-b0-baseline.md) for
+the experimental setup and results.
