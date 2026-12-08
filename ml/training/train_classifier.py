@@ -5,53 +5,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import torch
-from sklearn.metrics import classification_report, confusion_matrix
 from torch import nn
-from torchvision.models import efficientnet_b0
 
-from ml.datasets.dataloader import build_dataloaders
+from ml.datasets.dataloader import build_dataloader
 from ml.datasets.dataset_splitter import LABEL_MAP, PROJECT_ROOT, RANDOM_STATE
 from ml.datasets.transforms import WEIGHTS
 
-
-def run_epoch(model, loader, criterion, device, optimizer=None):
-    training = optimizer is not None
-    model.train(training)
-    total_loss = 0.0
-    targets, predictions = [], []
-
-    with torch.set_grad_enabled(training):
-        for images, labels in loader:
-            images = images.to(device)
-            labels_device = labels.to(device)
-            if training:
-                optimizer.zero_grad(set_to_none=True)
-            logits = model(images)
-            loss = criterion(logits, labels_device)
-            if training:
-                loss.backward()
-                optimizer.step()
-
-            total_loss += loss.item() * len(labels)
-            targets.extend(labels.tolist())
-            predictions.extend(logits.detach().argmax(dim=1).cpu().tolist())
-
-    classes = list(LABEL_MAP)
-    class_ids = list(LABEL_MAP.values())
-    report = classification_report(
-        targets, predictions, labels=class_ids, target_names=classes,
-        output_dict=True, zero_division=0,
-    )
-    matrix = confusion_matrix(targets, predictions, labels=class_ids)
-    rotten_count = matrix[1].sum()
-    return {
-        "loss": total_loss / len(targets),
-        "accuracy": sum(p == t for p, t in zip(predictions, targets)) / len(targets),
-        "macro_f1": report["macro avg"]["f1-score"],
-        "per_class": {name: report[name] for name in classes},
-        "confusion_matrix": matrix.tolist(),
-        "rotten_predicted_fresh_rate": float(matrix[1, 0] / rotten_count) if rotten_count else None,
-    }
+from .classifier import build_model, run_epoch
 
 
 def main():
@@ -74,12 +34,15 @@ def main():
     device = torch.device(device_name if args.device == "auto" else args.device)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
-    loaders = build_dataloaders(args.batch_size, args.num_workers, args.seed, device.type == "cuda")
+    loaders = {
+        split: build_dataloader(
+            split, args.batch_size, args.num_workers, device.type == "cuda", seed=args.seed
+        )
+        for split in ("train", "val")
+    }
 
     weights = None if args.no_pretrained else WEIGHTS
-    model = efficientnet_b0(weights=weights)
-    model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(LABEL_MAP))
-    model.to(device)
+    model = build_model(weights).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
 
@@ -89,6 +52,7 @@ def main():
     checkpoint = output_dir / "best.pt"
     history = []
     best_f1 = -1.0
+    best_epoch = None
 
     print(f"Training on {device}. Outputs: {output_dir}", flush=True)
     for epoch in range(1, args.epochs + 1):
@@ -98,6 +62,7 @@ def main():
         print(f"Epoch {epoch}/{args.epochs} | train loss {train['loss']:.4f} | val macro F1 {val['macro_f1']:.4f}", flush=True)
         if val["macro_f1"] > best_f1:
             best_f1 = val["macro_f1"]
+            best_epoch = epoch
             torch.save({
                 "architecture": "efficientnet_b0",
                 "initial_weights": weights.name if weights else None,
@@ -106,12 +71,16 @@ def main():
                 "model_state_dict": model.state_dict(),
             }, checkpoint)
 
-    best = torch.load(checkpoint, map_location=device, weights_only=True)
-    model.load_state_dict(best["model_state_dict"])
-    test = run_epoch(model, loaders["test"], criterion, device)
-    metrics = {"config": vars(args), "device": str(device), "best_epoch": best["epoch"], "history": history, "test": test}
-    (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str) + "\n", encoding="utf-8")
-    print(f"Test accuracy {test['accuracy']:.4f} | test macro F1 {test['macro_f1']:.4f}", flush=True)
+    metrics = {
+        "config": vars(args),
+        "device": str(device),
+        "best_epoch": best_epoch,
+        "history": history,
+    }
+    (output_dir / "metrics.json").write_text(
+        json.dumps(metrics, indent=2, default=str) + "\n", encoding="utf-8"
+    )
+    print(f"Best validation macro F1 {best_f1:.4f} at epoch {best_epoch}: {checkpoint}", flush=True)
 
 
 if __name__ == "__main__":

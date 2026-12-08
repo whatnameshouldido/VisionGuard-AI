@@ -57,7 +57,18 @@ python -m ml.training.train_classifier --epochs 10 --batch-size 8
 
 The splitter creates `data/processed/{train,val,test}.csv`. Training uses
 ImageNet-pretrained EfficientNet-B0 and selects the checkpoint by validation
-macro F1 before evaluating it on the test split. Each run saves `best.pt` and
+macro F1. Each run saves `best.pt` and the training and validation history in
 `metrics.json` under `artifacts/training/`. The first run downloads pretrained
-weights unless they are cached. Use `--no-pretrained` for an offline pipeline
-check.
+weights unless they are cached. Use `--no-pretrained` for an offline pipeline check.
+
+Once the model settings and checkpoint are selected using validation metrics,
+evaluate that checkpoint on the held-out test split. Replace `<run-dir>` with
+the directory printed by training.
+
+```powershell
+python -m ml.evaluation.evaluate_classifier 'artifacts/training/<run-dir>/best.pt'
+```
+
+The evaluator saves `best.test.json` next to the checkpoint. The report includes
+accuracy, macro F1, per-class metrics, the confusion matrix, and the rate of rotten
+apples predicted as fresh.

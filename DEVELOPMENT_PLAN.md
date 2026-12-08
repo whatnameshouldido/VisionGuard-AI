@@ -92,3 +92,5 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 [분할 코드](./ml/datasets/dataset_splitter.py)로 학습 280장, 검증 60장, 테스트 60장의 CSV를 생성했다. 세 분할의 경로와 파일 해시가 모두 고유한 것을 확인했다. Dataset, 이미지 전처리, DataLoader를 연결했고 증강은 학습에만 적용한다.
 
 [학습 코드](./ml/training/train_classifier.py)로 ImageNet 사전학습 EfficientNet-B0를 CUDA에서 1에포크 학습했다. 테스트 60장에서 정확도와 Macro F1은 각각 98.33%였고, 부패 이미지 30장 중 1장을 정상으로 분류했다. 이 수치는 파이프라인 검증 실행에서 얻었다. 체크포인트와 지표는 `artifacts/training/` 아래에 저장한다.
+
+학습 명령은 학습·검증 분할만 열고, 검증 Macro F1으로 `best.pt`를 고른다. 테스트 평가는 모델 설정을 확정한 뒤 [별도 평가 명령](./ml/evaluation/evaluate_classifier.py)으로 실행하며, 체크포인트 옆에 `best.test.json`을 저장한다.
