@@ -99,10 +99,14 @@ stream. Predictions reuse the evaluation transform and loaded model.
 
 ## Run the single-image inspection API
 
-From the repository root in the same Python environment used for inference:
+From the repository root in the same Python environment used for inference,
+install the API dependencies and point the application at a PostgreSQL database
+you've created. Replace the example user, password, and database name in the URL.
 
 ```powershell
 python -m pip install -r requirements-api.txt
+$env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
+python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -116,6 +120,15 @@ curl.exe -F "image=@path/to/apple.jpg" http://127.0.0.1:8000/api/v1/inspections
 ```
 
 The endpoint accepts one JPEG or PNG file up to 10 MiB in the multipart field
-`image` and returns the prediction in the same request (HTTP 200). Invalid images
-return 400, oversized uploads 413, and missing image fields 422. This local API
-returns predictions synchronously. Job IDs and stored results belong to a later step.
+`image`. It saves the request metadata and prediction together and returns HTTP
+200 with an inspection ID and a `Location` header. Invalid images return 400,
+oversized uploads 413, and missing image fields 422.
+
+- `GET /api/v1/inspections/{id}` returns the stored prediction, or 404 when the ID
+  is absent.
+- `GET /api/v1/inspections?limit=20&offset=0` lists saved results newest first.
+  The limit accepts 1–100.
+
+Only successful inspections are recorded. Stored request metadata includes the
+filename, size, and timestamp. Image bytes are used in memory or temporary upload
+storage for inference and are not retained by the application.
