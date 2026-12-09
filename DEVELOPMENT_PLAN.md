@@ -97,4 +97,6 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 
 [EfficientNet-B0 기준 실험](./docs/efficientnet-b0-baseline.md)을 완료했다. 검증 Macro F1은 10에포크 모두 1.0000이었으며, 동점 규칙에 따라 1에포크 모델을 채택했다. 테스트 60장의 정확도와 Macro F1은 각각 98.33%였다.
 
-[MobileNetV3-Small 비교 실험](./docs/apple-classifier-comparison.md)을 마치고 기본 학습 모델을 변경했다. 동일 테스트 60장에서 Macro F1은 100%였고 부패 사과 30장을 모두 분류했다. 같은 장치에서 측정한 단일 이미지 순전파가 더 빨랐고, 체크포인트는 약 62% 작았다. 다음 단계는 선택한 체크포인트를 이미지 검사에 연결하는 추론 모듈 구현이다.
+[MobileNetV3-Small 비교 실험](./docs/apple-classifier-comparison.md)을 마치고 기본 학습 모델을 변경했다. 동일 테스트 60장에서 Macro F1은 100%였고 부패 사과 30장을 모두 분류했다. 같은 장치에서 측정한 단일 이미지 순전파가 더 빨랐고, 체크포인트는 약 62% 작았다.
+
+[단일 이미지 추론 모듈](./ml/inference/classifier.py)을 구현했다. 체크포인트를 한 번 로드해 재사용하고, JPEG·PNG에 평가와 같은 전처리를 적용해 예측 라벨, 클래스별 점수, 모델 아키텍처, 추론 시간을 반환한다. [CLI](./ml/inference/predict.py)에서 즉시 확인할 수 있다. 다음 단계는 검사 요청을 받고 결과를 반환하는 FastAPI 진입점 구현이다.

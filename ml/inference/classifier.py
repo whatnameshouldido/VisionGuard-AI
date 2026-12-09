@@ -1,0 +1,58 @@
+from dataclasses import dataclass
+from pathlib import Path
+from time import perf_counter
+from typing import BinaryIO
+
+import torch
+from PIL import Image
+
+from ml.datasets.transforms import build_evaluation_transform, to_rgb
+from ml.training.classifier import load_classifier
+
+
+class InvalidImageError(ValueError):
+    """The input is not a readable JPEG or PNG."""
+
+
+@dataclass(frozen=True)
+class Prediction:
+    label: str
+    confidence: float
+    scores: dict[str, float]
+    architecture: str
+    inference_ms: float
+
+
+class AppleClassifier:
+    def __init__(self, checkpoint: Path, device: str = "auto"):
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        if device not in ("cpu", "cuda"):
+            raise ValueError("Choose auto, cpu, or cuda for the inference device.")
+        if device == "cuda" and not torch.cuda.is_available():
+            raise ValueError("CUDA was requested but is unavailable.")
+
+        self.device = torch.device(device)
+        model, metadata = load_classifier(checkpoint)
+        self.model = model.to(self.device)
+        self.architecture = metadata["architecture"]
+        self.labels = sorted(metadata["label_map"], key=metadata["label_map"].__getitem__)
+        self.transform = build_evaluation_transform()
+
+    @torch.inference_mode()
+    def predict(self, image_source: str | Path | BinaryIO) -> Prediction:
+        try:
+            with Image.open(image_source) as image:
+                if image.format not in ("JPEG", "PNG"):
+                    raise InvalidImageError("Only JPEG and PNG images are supported.")
+                rgb = to_rgb(image)
+        except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+            raise InvalidImageError("Could not read a valid JPEG or PNG image.") from error
+
+        batch = self.transform(rgb).unsqueeze(0).to(self.device)
+        start = perf_counter()
+        probabilities = self.model(batch).softmax(dim=1)[0].tolist()
+        inference_ms = (perf_counter() - start) * 1000
+        scores = dict(zip(self.labels, probabilities))
+        label = max(scores, key=scores.__getitem__)
+        return Prediction(label, scores[label], scores, self.architecture, inference_ms)

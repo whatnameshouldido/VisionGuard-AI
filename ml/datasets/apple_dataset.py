@@ -1,8 +1,10 @@
 import csv
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 from torch.utils.data import Dataset
+
+from .transforms import to_rgb
 
 
 class AppleDataset(Dataset):
@@ -22,5 +24,5 @@ class AppleDataset(Dataset):
     def __getitem__(self, index):
         path, label = self.samples[index]
         with Image.open(path) as image:
-            rgb = ImageOps.exif_transpose(image).convert("RGB")
+            rgb = to_rgb(image)
         return self.transform(rgb), label

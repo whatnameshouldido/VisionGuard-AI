@@ -77,3 +77,22 @@ apples predicted as fresh.
 See the [model comparison report](docs/apple-classifier-comparison.md) for the
 selection results and latency benchmark, and the
 [EfficientNet-B0 baseline report](docs/efficientnet-b0-baseline.md) for the baseline setup.
+
+## Run a single-image prediction
+
+Pass a JPEG or PNG image and a local trained checkpoint to the inference CLI.
+Replace the example image path with your own file.
+
+```powershell
+python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/training/mobilenet_v3_small_baseline/best.pt'
+```
+
+The JSON output contains the predicted label, its softmax score (`confidence`),
+both class scores, the model architecture, and `inference_ms`. The timer covers
+the forward pass, softmax, and reading the scores back to the host. Load time,
+image decoding, preprocessing, and input transfer are outside that measurement.
+The confidence is a model score. The review policy can be defined separately.
+
+For a long-running process, create an `AppleClassifier` from
+`ml.inference.classifier` once, then call `predict` with a path or a seekable binary
+stream. Predictions reuse the evaluation transform and loaded model.
