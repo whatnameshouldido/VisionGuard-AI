@@ -95,4 +95,6 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 
 학습 명령은 학습·검증 분할만 열고, 검증 Macro F1으로 `best.pt`를 고른다. 테스트 평가는 모델 설정을 확정한 뒤 [별도 평가 명령](./ml/evaluation/evaluate_classifier.py)으로 실행하며, 체크포인트 옆에 `best.test.json`을 저장한다.
 
-[EfficientNet-B0 기준 실험](./docs/efficientnet-b0-baseline.md)을 완료했다. 검증 Macro F1은 10에포크 모두 1.0000이었으며, 동점 규칙에 따라 1에포크 모델을 채택했다. 테스트 60장의 정확도와 Macro F1은 각각 98.33%였다. 다음 단계는 같은 데이터 분할을 사용한 MobileNetV3 비교 실험이다.
+[EfficientNet-B0 기준 실험](./docs/efficientnet-b0-baseline.md)을 완료했다. 검증 Macro F1은 10에포크 모두 1.0000이었으며, 동점 규칙에 따라 1에포크 모델을 채택했다. 테스트 60장의 정확도와 Macro F1은 각각 98.33%였다.
+
+[MobileNetV3-Small 비교 실험](./docs/apple-classifier-comparison.md)을 마치고 기본 학습 모델을 변경했다. 동일 테스트 60장에서 Macro F1은 100%였고 부패 사과 30장을 모두 분류했다. 같은 장치에서 측정한 단일 이미지 순전파가 더 빨랐고, 체크포인트는 약 62% 작았다. 다음 단계는 선택한 체크포인트를 이미지 검사에 연결하는 추론 모듈 구현이다.

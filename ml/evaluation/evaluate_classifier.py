@@ -6,8 +6,7 @@ import torch
 from torch import nn
 
 from ml.datasets.dataloader import build_dataloader
-from ml.datasets.dataset_splitter import LABEL_MAP
-from ml.training.classifier import build_model, run_epoch
+from ml.training.classifier import load_classifier, run_epoch
 
 
 def main():
@@ -24,17 +23,16 @@ def main():
 
     device_name = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device_name if args.device == "auto" else args.device)
-    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    if checkpoint.get("architecture") != "efficientnet_b0" or checkpoint.get("label_map") != LABEL_MAP:
-        parser.error("The checkpoint must contain an EfficientNet-B0 model with the project's label mapping.")
-
-    model = build_model()
-    model.load_state_dict(checkpoint["model_state_dict"])
+    try:
+        model, checkpoint = load_classifier(args.checkpoint)
+    except ValueError as error:
+        parser.error(str(error))
     model.to(device)
     loader = build_dataloader("test", args.batch_size, args.num_workers, device.type == "cuda")
     test = run_epoch(model, loader, nn.CrossEntropyLoss(), device)
     metrics = {
         "checkpoint": str(args.checkpoint),
+        "architecture": checkpoint["architecture"],
         "epoch": checkpoint["epoch"],
         "device": str(device),
         "num_samples": len(loader.dataset),

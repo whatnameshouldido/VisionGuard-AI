@@ -55,11 +55,12 @@ python -m ml.datasets.dataset_splitter
 python -m ml.training.train_classifier --epochs 10 --batch-size 8
 ```
 
-The splitter creates `data/processed/{train,val,test}.csv`. Training uses
-ImageNet-pretrained EfficientNet-B0 and selects the checkpoint by validation
+The splitter creates `data/processed/{train,val,test}.csv`. Training defaults to
+ImageNet-pretrained MobileNetV3-Small and selects the checkpoint by validation
 macro F1. Each run saves `best.pt` and the training and validation history in
 `metrics.json` under `artifacts/training/`. The first run downloads pretrained
 weights unless they are cached. Use `--no-pretrained` for an offline pipeline check.
+Use `--architecture efficientnet_b0` to reproduce the baseline architecture.
 
 Once the model settings and checkpoint are selected using validation metrics,
 evaluate that checkpoint on the held-out test split. Replace `<run-dir>` with
@@ -73,5 +74,6 @@ The evaluator saves `best.test.json` next to the checkpoint. The report includes
 accuracy, macro F1, per-class metrics, the confusion matrix, and the rate of rotten
 apples predicted as fresh.
 
-See the [EfficientNet-B0 baseline report](docs/efficientnet-b0-baseline.md) for
-the experimental setup and results.
+See the [model comparison report](docs/apple-classifier-comparison.md) for the
+selection results and latency benchmark, and the
+[EfficientNet-B0 baseline report](docs/efficientnet-b0-baseline.md) for the baseline setup.

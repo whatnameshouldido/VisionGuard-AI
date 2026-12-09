@@ -9,13 +9,16 @@ from torch import nn
 
 from ml.datasets.dataloader import build_dataloader
 from ml.datasets.dataset_splitter import LABEL_MAP, PROJECT_ROOT, RANDOM_STATE
-from ml.datasets.transforms import WEIGHTS
 
-from .classifier import build_model, run_epoch
+from .classifier import ARCHITECTURES, DEFAULT_ARCHITECTURE, build_model, run_epoch
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train the apple appearance classifier.")
+    parser.add_argument(
+        "--architecture", choices=ARCHITECTURES, default=DEFAULT_ARCHITECTURE,
+        help="Classifier architecture (default: %(default)s).",
+    )
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
@@ -41,12 +44,13 @@ def main():
         for split in ("train", "val")
     }
 
-    weights = None if args.no_pretrained else WEIGHTS
-    model = build_model(weights).to(device)
+    weights = None if args.no_pretrained else ARCHITECTURES[args.architecture][1]
+    model = build_model(args.architecture, pretrained=not args.no_pretrained).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
 
-    run_name = datetime.now(timezone.utc).strftime("efficientnet_b0_%Y%m%dT%H%M%S%fZ")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    run_name = f"{args.architecture}_{timestamp}"
     output_dir = args.output_dir or PROJECT_ROOT / "artifacts" / "training" / run_name
     output_dir.mkdir(parents=True, exist_ok=False)
     checkpoint = output_dir / "best.pt"
@@ -64,7 +68,7 @@ def main():
             best_f1 = val["macro_f1"]
             best_epoch = epoch
             torch.save({
-                "architecture": "efficientnet_b0",
+                "architecture": args.architecture,
                 "initial_weights": weights.name if weights else None,
                 "label_map": LABEL_MAP,
                 "epoch": epoch,

@@ -1,15 +1,34 @@
 import torch
 from sklearn.metrics import classification_report, confusion_matrix
 from torch import nn
-from torchvision.models import efficientnet_b0
+from torchvision.models import MobileNet_V3_Small_Weights, efficientnet_b0, mobilenet_v3_small
 
 from ml.datasets.dataset_splitter import LABEL_MAP
+from ml.datasets.transforms import WEIGHTS
 
 
-def build_model(weights=None):
-    model = efficientnet_b0(weights=weights)
-    model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(LABEL_MAP))
+DEFAULT_ARCHITECTURE = "mobilenet_v3_small"
+ARCHITECTURES = {
+    "efficientnet_b0": (efficientnet_b0, WEIGHTS),
+    "mobilenet_v3_small": (mobilenet_v3_small, MobileNet_V3_Small_Weights.IMAGENET1K_V1),
+}
+
+
+def build_model(architecture, *, pretrained=False):
+    constructor, weights = ARCHITECTURES[architecture]
+    model = constructor(weights=weights if pretrained else None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(LABEL_MAP))
     return model
+
+
+def load_classifier(checkpoint_path):
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    architecture = checkpoint.get("architecture")
+    if architecture not in ARCHITECTURES or checkpoint.get("label_map") != LABEL_MAP:
+        raise ValueError("Unsupported checkpoint architecture or label mapping.")
+    model = build_model(architecture)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    return model.eval(), checkpoint
 
 
 def run_epoch(model, loader, criterion, device, optimizer=None):

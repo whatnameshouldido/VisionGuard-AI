@@ -48,7 +48,7 @@ Macro F1은 정상과 부패 클래스의 F1을 동일한 비중으로 평균한
 
 ```powershell
 $env:TORCH_HOME = Join-Path (Get-Location) 'artifacts/torch'
-python -m ml.training.train_classifier --epochs 10 --batch-size 8 --learning-rate 0.0001 --seed 42 --device cuda --output-dir artifacts/training/efficientnet_b0_baseline
+python -m ml.training.train_classifier --architecture efficientnet_b0 --epochs 10 --batch-size 8 --learning-rate 0.0001 --seed 42 --device cuda --output-dir artifacts/training/efficientnet_b0_baseline
 python -m ml.evaluation.evaluate_classifier artifacts/training/efficientnet_b0_baseline/best.pt --device cuda
 ```
 
