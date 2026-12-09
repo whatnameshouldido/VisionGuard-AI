@@ -99,4 +99,6 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 
 [MobileNetV3-Small 비교 실험](./docs/apple-classifier-comparison.md)을 마치고 기본 학습 모델을 변경했다. 동일 테스트 60장에서 Macro F1은 100%였고 부패 사과 30장을 모두 분류했다. 같은 장치에서 측정한 단일 이미지 순전파가 더 빨랐고, 체크포인트는 약 62% 작았다.
 
-[단일 이미지 추론 모듈](./ml/inference/classifier.py)을 구현했다. 체크포인트를 한 번 로드해 재사용하고, JPEG·PNG에 평가와 같은 전처리를 적용해 예측 라벨, 클래스별 점수, 모델 아키텍처, 추론 시간을 반환한다. [CLI](./ml/inference/predict.py)에서 즉시 확인할 수 있다. 다음 단계는 검사 요청을 받고 결과를 반환하는 FastAPI 진입점 구현이다.
+[단일 이미지 추론 모듈](./ml/inference/classifier.py)을 구현했다. 체크포인트를 한 번 로드해 재사용하고, JPEG·PNG에 평가와 같은 전처리를 적용해 예측 라벨, 클래스별 점수, 모델 아키텍처, 추론 시간을 반환한다. [CLI](./ml/inference/predict.py)에서 즉시 확인할 수 있다.
+
+[FastAPI 단일 검사 엔드포인트](./app/controllers/inspections.py)를 구현했다. 서버 시작 시 체크포인트를 로드하고, `POST /api/v1/inspections`에서 JPEG·PNG 한 장을 받아 동기 추론 결과를 반환한다. 입력 형식과 업로드 크기를 검증한다. 다음 단계는 PostgreSQL·SQLAlchemy에 검사 요청과 결과를 저장하고 조회 API를 연결하는 작업이다.

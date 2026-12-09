@@ -96,3 +96,26 @@ The confidence is a model score. The review policy can be defined separately.
 For a long-running process, create an `AppleClassifier` from
 `ml.inference.classifier` once, then call `predict` with a path or a seekable binary
 stream. Predictions reuse the evaluation transform and loaded model.
+
+## Run the single-image inspection API
+
+From the repository root in the same Python environment used for inference:
+
+```powershell
+python -m pip install -r requirements-api.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The server loads `artifacts/training/mobilenet_v3_small_baseline/best.pt` on startup.
+Set `VISIONGUARD_CHECKPOINT` to use a different local checkpoint. Set
+`VISIONGUARD_DEVICE` to `cpu` or `cuda` to override automatic device selection.
+Open the interactive API docs at `http://127.0.0.1:8000/docs` or run:
+
+```powershell
+curl.exe -F "image=@path/to/apple.jpg" http://127.0.0.1:8000/api/v1/inspections
+```
+
+The endpoint accepts one JPEG or PNG file up to 10 MiB in the multipart field
+`image` and returns the prediction in the same request (HTTP 200). Invalid images
+return 400, oversized uploads 413, and missing image fields 422. This local API
+returns predictions synchronously. Job IDs and stored results belong to a later step.
