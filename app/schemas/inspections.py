@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -22,3 +23,27 @@ class InspectionResponse(InspectionAccepted):
     scores: dict[str, float] | None = None
     architecture: str | None = None
     inference_ms: float | None = None
+
+
+class BatchStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    PARTIAL_FAILURE = "PARTIAL_FAILURE"
+    FAILED = "FAILED"
+
+
+class BatchAccepted(BaseModel):
+    id: UUID
+    created_at: datetime
+    status: BatchStatus
+    total: int
+    jobs: list[InspectionAccepted]
+
+
+class BatchResponse(BatchAccepted):
+    pending: int
+    running: int
+    succeeded: int
+    failed: int
+    jobs: list[InspectionResponse]

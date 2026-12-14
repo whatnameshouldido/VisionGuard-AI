@@ -156,3 +156,20 @@ python -m worker.requeue --limit 100
 
 Republishing is an operator action. PostgreSQL makes the job claim conditional,
 rejects writes from superseded attempts, and allows only one result per job.
+
+### Submit a batch
+
+Use the multipart field `images` once per file. A batch accepts 1–10 JPEG or PNG
+files, each up to 10 MiB. If validation fails for any file, the entire submission
+is rejected. Image validation errors include a zero-based `detail.file_index`.
+
+```powershell
+curl.exe -F "images=@path/to/first.jpg" -F "images=@path/to/second.png" http://127.0.0.1:8000/api/v1/inspection-batches
+```
+
+The response is HTTP 202 with a batch ID, individual inspection IDs, and a
+`Location` header. Poll `GET /api/v1/inspection-batches/{id}` for status counts and
+individual results in upload order. Use `(succeeded + failed) / total` for the
+completed fraction. A finished batch reports `PARTIAL_FAILURE` when some jobs
+succeeded and some failed. Individual inspections use the same workers and can
+also be looked up by their original inspection URLs.

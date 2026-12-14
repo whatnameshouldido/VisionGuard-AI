@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models.inspections import InspectionJob, InspectionResult, InspectionStatus
+from app.models.inspections import InspectionBatch, InspectionJob, InspectionResult, InspectionStatus
 
 
 MAX_ATTEMPTS = 3
@@ -71,5 +71,16 @@ def list_inspections(session: Session, limit: int, offset: int):
         .order_by(InspectionJob.created_at.desc(), InspectionJob.id.desc())
         .limit(limit)
         .offset(offset)
+    )
+    return session.execute(query).all()
+
+
+def get_batch_inspections(session: Session, batch_id: UUID):
+    query = (
+        select(InspectionBatch, InspectionJob, InspectionResult)
+        .join(InspectionJob, InspectionJob.batch_id == InspectionBatch.id)
+        .outerjoin(InspectionResult, InspectionResult.inspection_id == InspectionJob.id)
+        .where(InspectionBatch.id == batch_id)
+        .order_by(InspectionJob.batch_position)
     )
     return session.execute(query).all()

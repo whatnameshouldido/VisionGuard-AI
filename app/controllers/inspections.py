@@ -1,25 +1,25 @@
-import logging
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import PureWindowsPath
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from kombu.exceptions import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.inspection_storage import store_upload
-from app.models.inspections import InspectionJob, InspectionResult, InspectionStatus
-from app.repositories.inspections import get_inspection, list_inspections
-from app.schemas.inspections import InspectionAccepted, InspectionResponse
+from app.models.inspections import InspectionBatch, InspectionJob, InspectionResult, InspectionStatus
+from app.repositories.inspections import get_batch_inspections, get_inspection, list_inspections
+from app.schemas.inspections import (
+    BatchAccepted, BatchResponse, BatchStatus, InspectionAccepted, InspectionResponse,
+)
+from app.services.inspection_submission import submit_inspections
 from ml.inference.classifier import InvalidImageError, read_rgb
-from worker.celery_app import publish_inspection
 
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
+MAX_BATCH_FILES = 10
 router = APIRouter(prefix="/api/v1", tags=["inspections"])
-logger = logging.getLogger(__name__)
 
 
 def get_session(request: Request):
@@ -57,6 +57,25 @@ def inspection_response(job: InspectionJob, result: InspectionResult | None) -> 
     )
 
 
+def prepare_job(image: UploadFile, created_at: datetime) -> InspectionJob:
+    if image.size is not None and image.size > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 10 MiB limit.")
+    if not image.size:
+        raise HTTPException(status_code=400, detail="Image is empty.")
+    try:
+        read_rgb(image.file).close()
+    except InvalidImageError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    return InspectionJob(
+        id=uuid4(),
+        created_at=created_at,
+        image_filename=PureWindowsPath(image.filename or "").name or "image",
+        image_size_bytes=image.size,
+        status=InspectionStatus.PENDING,
+    )
+
+
 @router.post(
     "/inspections",
     response_model=InspectionAccepted,
@@ -74,36 +93,85 @@ def inspect_image(
     image: Annotated[UploadFile, File()],
     session: DatabaseSession,
 ) -> InspectionAccepted:
-    if image.size is not None and image.size > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Image exceeds the 10 MiB limit.")
-    if not image.size:
-        raise HTTPException(status_code=400, detail="Image is empty.")
-    created_at = datetime.now(timezone.utc)
-    try:
-        read_rgb(image.file).close()
-    except InvalidImageError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-
-    job = InspectionJob(
-        id=uuid4(),
-        created_at=created_at,
-        image_filename=PureWindowsPath(image.filename or "").name or "image",
-        image_size_bytes=image.size,
-        status=InspectionStatus.PENDING,
-    )
+    job = prepare_job(image, datetime.now(timezone.utc))
     payload = inspection_accepted(job)
-    with session.begin():
-        session.add(job)
-        session.flush()
-        store_upload(payload.id, image.file)
-    try:
-        publish_inspection(payload.id)
-    except OperationalError:
-        logger.exception("Inspection %s stored but could not be published", payload.id)
+    submit_inspections(session, [(job, image.file)])
     response.headers["Location"] = request.url_for(
         "read_inspection", inspection_id=payload.id
     ).path
     return payload
+
+
+@router.post(
+    "/inspection-batches",
+    response_model=BatchAccepted,
+    status_code=202,
+    max_body_size=MAX_BATCH_FILES * MAX_IMAGE_BYTES + MULTIPART_OVERHEAD_BYTES,
+    form_limits={"max_files": MAX_BATCH_FILES, "max_fields": 0},
+    responses={
+        400: {"description": "Invalid image or multipart form"},
+        413: {"description": "Upload too large"},
+    },
+)
+def inspect_batch(
+    request: Request,
+    response: Response,
+    images: Annotated[list[UploadFile], File(min_length=1)],
+    session: DatabaseSession,
+) -> BatchAccepted:
+    created_at = datetime.now(timezone.utc)
+    batch_id = uuid4()
+    uploads = []
+    for position, image in enumerate(images):
+        try:
+            job = prepare_job(image, created_at)
+        except HTTPException as error:
+            raise HTTPException(
+                status_code=error.status_code,
+                detail={"file_index": position, "message": error.detail},
+            ) from error
+        job.batch_id = batch_id
+        job.batch_position = position
+        uploads.append((job, image.file))
+
+    payload = BatchAccepted(
+        id=batch_id, created_at=created_at, status=BatchStatus.PENDING,
+        total=len(uploads), jobs=[inspection_accepted(job) for job, _ in uploads],
+    )
+    submit_inspections(
+        session, uploads, batch=InspectionBatch(id=batch_id, created_at=created_at)
+    )
+    response.headers["Location"] = request.url_for("read_batch", batch_id=batch_id).path
+    return payload
+
+
+@router.get("/inspection-batches/{batch_id}", response_model=BatchResponse)
+def read_batch(batch_id: UUID, session: DatabaseSession) -> BatchResponse:
+    records = get_batch_inspections(session, batch_id)
+    if not records:
+        raise HTTPException(status_code=404, detail="Inspection batch not found.")
+    batch = records[0][0]
+    jobs = [inspection_response(job, result) for _, job, result in records]
+    counts = Counter(job.status for job in jobs)
+    pending = counts[InspectionStatus.PENDING]
+    running = counts[InspectionStatus.RUNNING]
+    succeeded = counts[InspectionStatus.SUCCEEDED]
+    failed = counts[InspectionStatus.FAILED]
+    if pending == len(jobs):
+        status = BatchStatus.PENDING
+    elif pending or running:
+        status = BatchStatus.RUNNING
+    elif failed == len(jobs):
+        status = BatchStatus.FAILED
+    elif failed:
+        status = BatchStatus.PARTIAL_FAILURE
+    else:
+        status = BatchStatus.SUCCEEDED
+    return BatchResponse(
+        id=batch.id, created_at=batch.created_at.astimezone(timezone.utc),
+        status=status, total=len(jobs), pending=pending, running=running,
+        succeeded=succeeded, failed=failed, jobs=jobs,
+    )
 
 
 @router.get("/inspections/{inspection_id}", response_model=InspectionResponse)

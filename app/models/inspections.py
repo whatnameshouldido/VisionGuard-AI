@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,13 @@ class InspectionStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class InspectionBatch(Base):
+    __tablename__ = "inspection_batches"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class InspectionJob(Base):
     __tablename__ = "inspection_jobs"
     __table_args__ = (
@@ -25,6 +32,12 @@ class InspectionJob(Base):
             name="ck_inspection_jobs_status",
         ),
         Index("ix_inspection_jobs_created_at_id", "created_at", "id"),
+        UniqueConstraint("batch_id", "batch_position", name="uq_inspection_jobs_batch_position"),
+        CheckConstraint(
+            "(batch_id IS NULL AND batch_position IS NULL) OR "
+            "(batch_id IS NOT NULL AND batch_position IS NOT NULL AND batch_position >= 0)",
+            name="ck_inspection_jobs_batch_position",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -35,6 +48,8 @@ class InspectionJob(Base):
     attempts: Mapped[int] = mapped_column(server_default="0")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None]
+    batch_id: Mapped[UUID | None] = mapped_column(ForeignKey("inspection_batches.id"))
+    batch_position: Mapped[int | None]
 
 
 class InspectionResult(Base):
