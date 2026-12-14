@@ -14,6 +14,16 @@ class InvalidImageError(ValueError):
     """The input is not a readable JPEG or PNG."""
 
 
+def read_rgb(image_source):
+    try:
+        with Image.open(image_source) as image:
+            if image.format not in ("JPEG", "PNG"):
+                raise InvalidImageError("Only JPEG and PNG images are supported.")
+            return to_rgb(image)
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise InvalidImageError("Could not read a valid JPEG or PNG image.") from error
+
+
 @dataclass(frozen=True)
 class Prediction:
     label: str
@@ -41,15 +51,7 @@ class AppleClassifier:
 
     @torch.inference_mode()
     def predict(self, image_source: str | Path | BinaryIO) -> Prediction:
-        try:
-            with Image.open(image_source) as image:
-                if image.format not in ("JPEG", "PNG"):
-                    raise InvalidImageError("Only JPEG and PNG images are supported.")
-                rgb = to_rgb(image)
-        except (OSError, SyntaxError, Image.DecompressionBombError) as error:
-            raise InvalidImageError("Could not read a valid JPEG or PNG image.") from error
-
-        batch = self.transform(rgb).unsqueeze(0).to(self.device)
+        batch = self.transform(read_rgb(image_source)).unsqueeze(0).to(self.device)
         start = perf_counter()
         probabilities = self.model(batch).softmax(dim=1)[0].tolist()
         inference_ms = (perf_counter() - start) * 1000

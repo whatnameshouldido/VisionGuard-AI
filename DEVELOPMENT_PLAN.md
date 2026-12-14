@@ -101,6 +101,6 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 
 [단일 이미지 추론 모듈](./ml/inference/classifier.py)을 구현했다. 체크포인트를 한 번 로드해 재사용하고, JPEG·PNG에 평가와 같은 전처리를 적용해 예측 라벨, 클래스별 점수, 모델 아키텍처, 추론 시간을 반환한다. [CLI](./ml/inference/predict.py)에서 즉시 확인할 수 있다.
 
-[FastAPI 단일 검사 엔드포인트](./app/controllers/inspections.py)를 구현했다. 서버 시작 시 체크포인트를 로드하고, `POST /api/v1/inspections`에서 JPEG·PNG 한 장을 받아 동기 추론 결과를 반환한다. 입력 형식과 업로드 크기를 검증한다.
+[FastAPI 단일 검사 엔드포인트](./app/controllers/inspections.py)는 JPEG·PNG 한 장의 형식과 크기를 검증하고 `202 Accepted`와 검사 ID를 반환한다.
 
-[PostgreSQL 스키마](./migrations/versions/0001_inspections.py)와 SQLAlchemy를 연결해 성공한 검사 요청과 결과를 한 트랜잭션으로 저장한다. 검사 ID를 반환하며, 상세 조회와 최신순 목록 조회를 지원한다. 다음 단계는 작업 상태 관리와 Redis/Celery 비동기 검사 흐름을 연결하는 작업이다.
+[PostgreSQL 스키마](./migrations/versions/0002_inspection_status.py)로 상태와 시도 횟수를 저장하고, [Celery Worker](./worker/tasks.py)가 Redis에서 검사 ID를 받아 공유 저장소의 이미지를 추론한다. 결과와 성공 상태는 한 트랜잭션으로 저장한다. 기존 검사들은 `SUCCEEDED`로 이관했으며 상세 조회와 최신순 목록에서 상태를 확인할 수 있다. 중복 전달은 조건부 작업 선점과 시도 번호로 처리하고, 발행 실패나 Worker 중단 뒤에는 [재발행 명령](./worker/requeue.py)으로 복구할 수 있다.

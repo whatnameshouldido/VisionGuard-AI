@@ -1,20 +1,25 @@
+import logging
 from datetime import datetime, timezone
 from pathlib import PureWindowsPath
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from kombu.exceptions import OperationalError
 from sqlalchemy.orm import Session
 
-from app.models.inspections import InspectionJob, InspectionResult
-from app.repositories.inspections import get_inspection, list_inspections, save_inspection
-from app.schemas.inspections import InspectionResponse
-from ml.inference.classifier import InvalidImageError
+from app.core.inspection_storage import store_upload
+from app.models.inspections import InspectionJob, InspectionResult, InspectionStatus
+from app.repositories.inspections import get_inspection, list_inspections
+from app.schemas.inspections import InspectionAccepted, InspectionResponse
+from ml.inference.classifier import InvalidImageError, read_rgb
+from worker.celery_app import publish_inspection
 
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 router = APIRouter(prefix="/api/v1", tags=["inspections"])
+logger = logging.getLogger(__name__)
 
 
 def get_session(request: Request):
@@ -25,23 +30,37 @@ def get_session(request: Request):
 DatabaseSession = Annotated[Session, Depends(get_session)]
 
 
-def inspection_response(job: InspectionJob, result: InspectionResult) -> InspectionResponse:
-    return InspectionResponse(
+def inspection_accepted(job: InspectionJob) -> InspectionAccepted:
+    return InspectionAccepted(
         id=job.id,
         created_at=job.created_at.astimezone(timezone.utc),
         image_filename=job.image_filename,
         image_size_bytes=job.image_size_bytes,
-        label=result.label,
-        confidence=result.confidence,
-        scores=result.scores,
-        architecture=result.architecture,
-        inference_ms=result.inference_ms,
+        status=job.status,
+    )
+
+
+def inspection_response(job: InspectionJob, result: InspectionResult | None) -> InspectionResponse:
+    fields = (
+        {
+            "label": result.label,
+            "confidence": result.confidence,
+            "scores": result.scores,
+            "architecture": result.architecture,
+            "inference_ms": result.inference_ms,
+        }
+        if result is not None else {}
+    )
+    return InspectionResponse(
+        **inspection_accepted(job).model_dump(), attempts=job.attempts,
+        error_code=job.error_code, **fields,
     )
 
 
 @router.post(
     "/inspections",
-    response_model=InspectionResponse,
+    response_model=InspectionAccepted,
+    status_code=202,
     max_body_size=MAX_IMAGE_BYTES + MULTIPART_OVERHEAD_BYTES,
     form_limits={"max_files": 1, "max_fields": 0},
     responses={
@@ -54,14 +73,14 @@ def inspect_image(
     response: Response,
     image: Annotated[UploadFile, File()],
     session: DatabaseSession,
-) -> InspectionResponse:
+) -> InspectionAccepted:
     if image.size is not None and image.size > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image exceeds the 10 MiB limit.")
     if not image.size:
         raise HTTPException(status_code=400, detail="Image is empty.")
     created_at = datetime.now(timezone.utc)
     try:
-        prediction = request.app.state.classifier.predict(image.file)
+        read_rgb(image.file).close()
     except InvalidImageError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -70,18 +89,17 @@ def inspect_image(
         created_at=created_at,
         image_filename=PureWindowsPath(image.filename or "").name or "image",
         image_size_bytes=image.size,
+        status=InspectionStatus.PENDING,
     )
-    result = InspectionResult(
-        inspection_id=job.id,
-        label=prediction.label,
-        confidence=prediction.confidence,
-        scores=prediction.scores,
-        architecture=prediction.architecture,
-        inference_ms=prediction.inference_ms,
-    )
-    payload = inspection_response(job, result)
+    payload = inspection_accepted(job)
     with session.begin():
-        save_inspection(session, job, result)
+        session.add(job)
+        session.flush()
+        store_upload(payload.id, image.file)
+    try:
+        publish_inspection(payload.id)
+    except OperationalError:
+        logger.exception("Inspection %s stored but could not be published", payload.id)
     response.headers["Location"] = request.url_for(
         "read_inspection", inspection_id=payload.id
     ).path

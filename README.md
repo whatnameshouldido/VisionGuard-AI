@@ -99,20 +99,31 @@ stream. Predictions reuse the evaluation transform and loaded model.
 
 ## Run the single-image inspection API
 
-From the repository root in the same Python environment used for inference,
-install the API dependencies and point the application at a PostgreSQL database
-you've created. Replace the example user, password, and database name in the URL.
+From the repository root, install the API dependencies and set up PostgreSQL and
+Redis. Set the same database URL, Redis URL, and shared upload directory for the
+API and Worker. Replace the example database credentials before running this:
 
 ```powershell
 python -m pip install -r requirements-api.txt
 $env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
+$env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
+$env:VISIONGUARD_UPLOAD_DIR = Join-Path (Get-Location) 'artifacts/inspection_uploads'
 python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The server loads `artifacts/training/mobilenet_v3_small_baseline/best.pt` on startup.
-Set `VISIONGUARD_CHECKPOINT` to use a different local checkpoint. Set
-`VISIONGUARD_DEVICE` to `cpu` or `cuda` to override automatic device selection.
+In a Linux or WSL environment configured for inference, run the Worker from the
+repository root with the same settings. If the API and Worker run on different
+hosts, configure reachable service addresses and mount the same upload volume
+in both processes.
+
+```bash
+python -m celery -A worker.celery_app:celery_app worker --concurrency=1 --loglevel=INFO
+```
+
+The Worker loads and reuses `artifacts/training/mobilenet_v3_small_baseline/best.pt`.
+Set `VISIONGUARD_CHECKPOINT` for a different local checkpoint, or
+`VISIONGUARD_DEVICE` to `cpu` or `cuda` to override automatic selection.
 Open the interactive API docs at `http://127.0.0.1:8000/docs` or run:
 
 ```powershell
@@ -120,15 +131,28 @@ curl.exe -F "image=@path/to/apple.jpg" http://127.0.0.1:8000/api/v1/inspections
 ```
 
 The endpoint accepts one JPEG or PNG file up to 10 MiB in the multipart field
-`image`. It saves the request metadata and prediction together and returns HTTP
-200 with an inspection ID and a `Location` header. Invalid images return 400,
+`image`. It saves a `PENDING` job and returns HTTP 202 with an inspection ID and
+a `Location` header. Invalid images return 400,
 oversized uploads 413, and missing image fields 422.
 
-- `GET /api/v1/inspections/{id}` returns the stored prediction, or 404 when the ID
-  is absent.
-- `GET /api/v1/inspections?limit=20&offset=0` lists saved results newest first.
+- `GET /api/v1/inspections/{id}` returns the current status, attempt count, and
+  prediction fields once available. Missing IDs return 404.
+- `GET /api/v1/inspections?limit=20&offset=0` lists jobs newest first.
   The limit accepts 1–100.
 
-Only successful inspections are recorded. Stored request metadata includes the
-filename, size, and timestamp. Image bytes are used in memory or temporary upload
-storage for inference and are not retained by the application.
+The Worker changes jobs from `PENDING` to `RUNNING`, then to `SUCCEEDED` or
+`FAILED`. Transient inference errors return the job to `PENDING` for up to
+three total attempts. Redis carries only the inspection ID. The original image
+is temporarily held in shared storage and removed by the Worker after committing
+a terminal status. PostgreSQL holds the status and result.
+
+If publishing fails, the API can still return 202 after saving the job. After a
+broker outage or terminated Worker, run the following with the same DB and Redis
+settings to republish pending jobs and jobs with expired 10-minute leases:
+
+```bash
+python -m worker.requeue --limit 100
+```
+
+Republishing is an operator action. PostgreSQL makes the job claim conditional,
+rejects writes from superseded attempts, and allows only one result per job.

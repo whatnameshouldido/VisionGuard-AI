@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index
@@ -8,10 +9,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.session import Base
 
 
+class InspectionStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
 class InspectionJob(Base):
     __tablename__ = "inspection_jobs"
     __table_args__ = (
         CheckConstraint("image_size_bytes > 0", name="ck_inspection_jobs_image_size_positive"),
+        CheckConstraint(
+            "status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED')",
+            name="ck_inspection_jobs_status",
+        ),
         Index("ix_inspection_jobs_created_at_id", "created_at", "id"),
     )
 
@@ -19,6 +31,10 @@ class InspectionJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     image_filename: Mapped[str]
     image_size_bytes: Mapped[int]
+    status: Mapped[str] = mapped_column(server_default="PENDING")
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None]
 
 
 class InspectionResult(Base):
