@@ -191,3 +191,13 @@ refreshes active inspections every two seconds and stops polling at a terminal
 status. The link includes the current inspection or batch ID so that refreshing
 the page reopens the same results. The progress bar counts both successes and
 failures as completed, with separate outcome counts and a file-by-file table.
+
+The **이력** view lists inspections newest first, 20 per page. Use **파일명 검색**
+and **검사 상태** to search all stored records, then select an inspection and
+click **검사 상세 열기**. The view includes individual jobs from batch uploads.
+Timestamps are displayed in Korea Standard Time (KST).
+
+The existing `GET /api/v1/inspections` endpoint accepts optional `status` and
+`filename` filters alongside `limit` and `offset`. For example,
+`/api/v1/inspections?status=SUCCEEDED&filename=apple&limit=20&offset=0`
+lists successful jobs whose filenames contain `apple`, ignoring case.

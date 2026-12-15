@@ -11,7 +11,7 @@ class InspectionAPIError(Exception):
         self.status_code = status_code
 
 
-def request_json(method: str, path: str, **kwargs) -> dict:
+def request_json(method: str, path: str, *, expected_type: type = dict, **kwargs) -> dict | list:
     base_url = os.environ.get("VISIONGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
     try:
         response = httpx.request(
@@ -32,7 +32,7 @@ def request_json(method: str, path: str, **kwargs) -> dict:
             message = "파일 크기 제한을 초과했습니다."
         elif isinstance(detail, dict) and isinstance(detail.get("file_index"), int):
             message = f"{detail['file_index'] + 1}번째 이미지 파일을 확인해 주세요."
-        elif response.status_code in (400, 422):
+        elif method == "POST" and response.status_code in (400, 422):
             message = "비어 있거나 손상된 파일이 있는지, JPEG 또는 PNG 형식인지 확인해 주세요."
         else:
             message = f"검사 서버가 요청을 처리하지 못했습니다 ({response.status_code})."
@@ -42,7 +42,7 @@ def request_json(method: str, path: str, **kwargs) -> dict:
         payload = response.json()
     except ValueError as error:
         raise InspectionAPIError("검사 서버의 응답을 읽을 수 없습니다.") from error
-    if not isinstance(payload, dict):
+    if not isinstance(payload, expected_type):
         raise InspectionAPIError("검사 서버의 응답 형식이 올바르지 않습니다.")
     return payload
 
@@ -60,3 +60,12 @@ def submit_images(images: list[tuple[str, BinaryIO, str]]) -> tuple[str, UUID]:
 
 def inspection_status(kind: str, inspection_id: UUID) -> dict:
     return request_json("GET", f"{kind}/{inspection_id}")
+
+
+def inspection_history(limit: int, offset: int, status: str | None, filename: str) -> list[dict]:
+    params = {"limit": limit, "offset": offset}
+    if status:
+        params["status"] = status
+    if filename:
+        params["filename"] = filename
+    return request_json("GET", "inspections", expected_type=list, params=params)

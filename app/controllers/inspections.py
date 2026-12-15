@@ -187,5 +187,10 @@ def read_inspections(
     session: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: InspectionStatus | None = None,
+    filename: Annotated[str | None, Query(max_length=255)] = None,
 ) -> list[InspectionResponse]:
-    return [inspection_response(*record) for record in list_inspections(session, limit, offset)]
+    records = list_inspections(
+        session, limit, offset, status=status, filename=filename.strip() if filename else None
+    )
+    return [inspection_response(*record) for record in records]

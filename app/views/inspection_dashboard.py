@@ -1,12 +1,16 @@
+from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from app.views.inspection_api import InspectionAPIError, inspection_status, submit_images
+from app.views.inspection_api import InspectionAPIError, inspection_history, inspection_status, submit_images
 
 
 MAX_FILES = 10
 MAX_FILE_BYTES = 10 * 1024 * 1024
+HISTORY_PAGE_SIZE = 20
+KST = ZoneInfo("Asia/Seoul")
 TERMINAL = {"SUCCEEDED", "PARTIAL_FAILURE", "FAILED"}
 STATUS_LABELS = {
     "PENDING": "대기 중",
@@ -85,6 +89,79 @@ def show_results(payload: dict, kind: str):
         }
         for job in jobs
     ], hide_index=True, width="stretch")
+    if kind == "inspections":
+        st.caption(f"접수 시각 · {format_created_at(payload['created_at'])} KST")
+        if payload.get("architecture"):
+            st.caption(
+                f"모델 · {payload['architecture']} / 추론 {payload['inference_ms']:.1f} ms / "
+                f"{payload['attempts']}회 시도"
+            )
+
+
+def format_created_at(value: str) -> str:
+    return datetime.fromisoformat(value).astimezone(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def open_history_inspection(inspection_id: str):
+    st.query_params.inspection = f"inspections:{UUID(inspection_id)}"
+    st.session_state.dashboard_view = "검사"
+
+
+def show_history():
+    st.header("검사 이력")
+    status, filename = st.session_state.get("history_filters", (None, ""))
+    st.session_state.setdefault("history_filter_filename", filename)
+    st.session_state.setdefault("history_filter_status", status)
+    with st.form("history_search_form"):
+        draft_filename = st.text_input("파일명 검색", max_chars=255, key="history_filter_filename")
+        draft_status = st.selectbox(
+            "검사 상태",
+            (None, "PENDING", "RUNNING", "SUCCEEDED", "FAILED"),
+            format_func=lambda value: STATUS_LABELS.get(value, "전체"),
+            key="history_filter_status",
+        )
+        if st.form_submit_button("검색", type="primary"):
+            status, filename = draft_status, draft_filename.strip()
+            st.session_state.history_filters = (status, filename)
+            st.session_state.history_offset = 0
+
+    offset = st.session_state.get("history_offset", 0)
+    try:
+        records = inspection_history(HISTORY_PAGE_SIZE + 1, offset, status, filename)
+    except InspectionAPIError as error:
+        st.error(str(error))
+        if st.button("이력 다시 조회"):
+            st.rerun()
+        return
+
+    jobs = records[:HISTORY_PAGE_SIZE]
+    if jobs:
+        st.dataframe([
+            {
+                "접수 시각 (KST)": format_created_at(job["created_at"]),
+                "파일명": job["image_filename"],
+                "상태": STATUS_LABELS[job["status"]],
+                "판정": LABELS.get(job.get("label"), job.get("label")) or "—",
+            }
+            for job in jobs
+        ], hide_index=True, width="stretch")
+        options = {job["id"]: f"{job['image_filename']} · {job['id'][:8]}" for job in jobs}
+        selected = st.selectbox(
+            "상세 결과를 볼 검사", list(options), index=None, format_func=options.__getitem__
+        )
+        if selected:
+            st.button("검사 상세 열기", on_click=open_history_inspection, args=(selected,))
+    else:
+        st.info("조건에 맞는 검사 이력이 없습니다.")
+
+    previous, page, following = st.columns(3)
+    if previous.button("이전", disabled=offset == 0):
+        st.session_state.history_offset = offset - HISTORY_PAGE_SIZE
+        st.rerun()
+    page.caption(f"{offset // HISTORY_PAGE_SIZE + 1}페이지")
+    if following.button("다음", disabled=len(records) <= HISTORY_PAGE_SIZE):
+        st.session_state.history_offset = offset + HISTORY_PAGE_SIZE
+        st.rerun()
 
 
 def show_inspection(reference: str):
@@ -132,6 +209,10 @@ def show_inspection(reference: str):
 
 st.set_page_config(page_title="VisionGuard AI · 사과 검사", layout="wide")
 st.title("VisionGuard AI")
-show_upload()
-if reference := st.query_params.get("inspection"):
-    show_inspection(reference)
+view = st.radio("화면", ("검사", "이력"), key="dashboard_view", horizontal=True, label_visibility="collapsed")
+if view == "이력":
+    show_history()
+else:
+    show_upload()
+    if reference := st.query_params.get("inspection"):
+        show_inspection(reference)

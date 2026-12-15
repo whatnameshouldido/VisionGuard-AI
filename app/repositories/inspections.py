@@ -64,7 +64,14 @@ def get_inspection(session: Session, inspection_id: UUID):
     return session.execute(query.where(InspectionJob.id == inspection_id)).one_or_none()
 
 
-def list_inspections(session: Session, limit: int, offset: int):
+def list_inspections(
+    session: Session,
+    limit: int,
+    offset: int,
+    *,
+    status: InspectionStatus | None = None,
+    filename: str | None = None,
+):
     query = (
         select(InspectionJob, InspectionResult)
         .outerjoin(InspectionResult)
@@ -72,6 +79,10 @@ def list_inspections(session: Session, limit: int, offset: int):
         .limit(limit)
         .offset(offset)
     )
+    if status is not None:
+        query = query.where(InspectionJob.status == status)
+    if filename:
+        query = query.where(InspectionJob.image_filename.icontains(filename, autoescape=True))
     return session.execute(query).all()
 
 
