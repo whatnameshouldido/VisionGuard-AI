@@ -1,0 +1,62 @@
+import os
+from typing import BinaryIO
+from uuid import UUID
+
+import httpx
+
+
+class InspectionAPIError(Exception):
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def request_json(method: str, path: str, **kwargs) -> dict:
+    base_url = os.environ.get("VISIONGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+    try:
+        response = httpx.request(
+            method, f"{base_url}/api/v1/{path}", timeout=httpx.Timeout(30, connect=3), **kwargs
+        )
+    except httpx.RequestError as error:
+        raise InspectionAPIError("검사 서버에 연결할 수 없습니다. 잠시 후 다시 확인해 주세요.") from error
+
+    if response.is_error:
+        detail = None
+        try:
+            detail = response.json().get("detail")
+        except (ValueError, AttributeError):
+            pass
+        if response.status_code == 404:
+            message = "해당 검사 ID를 찾을 수 없습니다."
+        elif response.status_code == 413:
+            message = "파일 크기 제한을 초과했습니다."
+        elif isinstance(detail, dict) and isinstance(detail.get("file_index"), int):
+            message = f"{detail['file_index'] + 1}번째 이미지 파일을 확인해 주세요."
+        elif response.status_code in (400, 422):
+            message = "비어 있거나 손상된 파일이 있는지, JPEG 또는 PNG 형식인지 확인해 주세요."
+        else:
+            message = f"검사 서버가 요청을 처리하지 못했습니다 ({response.status_code})."
+        raise InspectionAPIError(message, status_code=response.status_code)
+
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise InspectionAPIError("검사 서버의 응답을 읽을 수 없습니다.") from error
+    if not isinstance(payload, dict):
+        raise InspectionAPIError("검사 서버의 응답 형식이 올바르지 않습니다.")
+    return payload
+
+
+def submit_images(images: list[tuple[str, BinaryIO, str]]) -> tuple[str, UUID]:
+    kind, field = ("inspection-batches", "images") if len(images) > 1 else ("inspections", "image")
+    for _, stream, _ in images:
+        stream.seek(0)
+    payload = request_json("POST", kind, files=[(field, image) for image in images])
+    try:
+        return kind, UUID(payload["id"])
+    except (KeyError, ValueError, TypeError, AttributeError) as error:
+        raise InspectionAPIError("검사 ID가 반환되지 않았습니다.") from error
+
+
+def inspection_status(kind: str, inspection_id: UUID) -> dict:
+    return request_json("GET", f"{kind}/{inspection_id}")

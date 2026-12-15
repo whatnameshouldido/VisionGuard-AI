@@ -173,3 +173,21 @@ individual results in upload order. Use `(succeeded + failed) / total` for the
 completed fraction. A finished batch reports `PARTIAL_FAILURE` when some jobs
 succeeded and some failed. Individual inspections use the same workers and can
 also be looked up by their original inspection URLs.
+
+## Run the Streamlit inspection dashboard
+
+Start the FastAPI server and Worker as described above. In a separate terminal
+at the repository root, run:
+
+```powershell
+python -m pip install -r requirements-ui.txt
+$env:VISIONGUARD_API_URL = 'http://127.0.0.1:8000'
+python -m streamlit run app/views/inspection_dashboard.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Open `http://127.0.0.1:8501` and select one or more apple images. One image uses
+the single inspection API, and multiple images use the batch API. The dashboard
+refreshes active inspections every two seconds and stops polling at a terminal
+status. The link includes the current inspection or batch ID so that refreshing
+the page reopens the same results. The progress bar counts both successes and
+failures as completed, with separate outcome counts and a file-by-file table.

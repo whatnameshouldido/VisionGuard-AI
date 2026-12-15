@@ -107,3 +107,5 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 [PostgreSQL 스키마](./migrations/versions/0002_inspection_status.py)로 상태와 시도 횟수를 저장하고, [Celery Worker](./worker/tasks.py)가 Redis에서 검사 ID를 받아 공유 저장소의 이미지를 추론한다. 결과와 성공 상태는 한 트랜잭션으로 저장한다. 기존 검사들은 `SUCCEEDED`로 이관했으며 상세 조회와 최신순 목록에서 상태를 확인할 수 있다. 중복 전달은 조건부 작업 선점과 시도 번호로 처리하고, 발행 실패나 Worker 중단 뒤에는 [재발행 명령](./worker/requeue.py)으로 복구할 수 있다.
 
 [일괄 검사 API](./app/controllers/inspections.py)가 JPEG·PNG 1~10장을 한 번에 접수한다. 이미지는 각각 기존 검사 작업으로 등록하며, 배치 ID로 상태별 건수와 업로드 순서에 따른 결과를 조회할 수 있다. 유효하지 않은 입력이 섞이면 배치 접수 전체를 거절한다. 처리 중 일부 파일이 실패하면 남은 파일의 검사는 계속 진행한다.
+
+[Streamlit 검사 화면](./app/views/inspection_dashboard.py)에서 단일·일괄 업로드, 진행률 및 파일별 결과를 확인할 수 있다. 화면은 FastAPI를 통해서만 검사에 접근한다. 실행 중에는 상태를 2초마다 조회하고, 완료되면 자동 조회를 멈춘다. 현재 검사 ID를 URL에 남겨 새로고침 후에도 같은 검사를 조회할 수 있다.
