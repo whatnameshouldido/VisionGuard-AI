@@ -1,223 +1,236 @@
-
 # VisionGuard AI
 
-AI-based Apple Quality Inspection and Management Platform
+**사과 사진을 한 장씩 또는 여러 장 올려 외관을 검사하고, 선별 후보와 검사 이력을 확인하는 웹 도구입니다.**
 
-## Overview
+검사 담당자는 Streamlit 화면에서 사진을 올린 뒤 파일별 결과를 확인합니다. FastAPI가 요청을 접수하면 Celery 작업자가 백그라운드에서 PyTorch 모델을 실행하고, PostgreSQL에 결과를 기록합니다.
 
-VisionGuard AI is a computer vision-based platform
-for inspecting visible apple defects and managing
-inspection results.
+[사용 흐름](#사용-흐름) · [시스템 구조](#시스템-구조) · [디렉토리](#디렉토리) · [실행 방법](#실행-방법) · [모델 학습](#모델-학습) · [검사 API](#검사-api)
 
-## Main Features
+## 주요 기능
 
-- Single and batch image inspection
-- AI-based apple quality classification
-- Surface defect detection
-- Asynchronous inspection processing
-- Inspection history management
-- Human review and sorting decisions
-- Web-based management dashboard
+| 기능 | 할 수 있는 일 |
+| --- | --- |
+| 단일·일괄 검사 | JPEG·PNG 사진을 최대 10장, 파일당 10 MiB까지 접수합니다. |
+| 진행률 및 결과 조회 | 대기·실행·성공·실패 건수와 파일별 예측, 모델 점수, 실패 사유를 확인합니다. |
+| 자동 선별 | 정상·부패 의심 예측과 점수에 따라 통과 후보, 재검토, 제외 후보를 표시합니다. |
+| 이력 검색 | 파일명과 상태를 조합해 검사 이력을 검색하고 이전 결과를 다시 엽니다. |
 
-## Tech Stack
+기본 모델은 **MobileNetV3-Small**입니다. 동일한 테스트 사진 60장에서 MobileNetV3-Small은 60장, EfficientNet-B0는 59장을 맞혔습니다. 모델 선정에도 사용한 데이터이므로 결과는 해당 비교 실험의 범위에서 해석합니다. [모델 비교 보고서](docs/apple-classifier-comparison.md)
 
-- Python 3.11
-- PyTorch
-- FastAPI
-- Streamlit
-- PostgreSQL
-- SQLAlchemy
-- Redis
-- Celery
-- Docker
-- GitHub Actions
+## 사용 흐름
 
-## Architecture
+### 유스케이스
 
-Extended MVC Architecture with Service,
-Repository, and Worker layers.
-
-## Development Status
-
-Currently under development.
-
-## Apple classifier training
-
-Run from the repository root with Python 3.11 and an environment containing
-PyTorch, torchvision, Pillow, pandas, and scikit-learn. Put the original apple
-images in `data/raw/apple_dataset/Original Image` and run the
-[dataset analysis notebook](notebooks/01_dataset_analysis.ipynb) to generate
-`artifacts/eda/image_metadata.csv`.
-
-```powershell
-$env:TORCH_HOME = Join-Path (Get-Location) 'artifacts/torch'
-python -m ml.datasets.dataset_splitter
-python -m ml.training.train_classifier --epochs 10 --batch-size 8
+```mermaid
+flowchart LR
+    operator["검사 담당자"]
+    subgraph visionguard["VisionGuard AI"]
+        single(["사진 한 장 접수"])
+        batch(["여러 사진 접수"])
+        track(["검사 진행률 확인"])
+        outcome(["파일별 예측과 선별 결과 확인"])
+        history(["이력 검색과 상세 결과 다시 열기"])
+    end
+    operator --> single
+    operator --> batch
+    operator --> track
+    operator --> outcome
+    operator --> history
 ```
 
-The splitter creates `data/processed/{train,val,test}.csv`. Training defaults to
-ImageNet-pretrained MobileNetV3-Small and selects the checkpoint by validation
-macro F1. Each run saves `best.pt` and the training and validation history in
-`metrics.json` under `artifacts/training/`. The first run downloads pretrained
-weights unless they are cached. Use `--no-pretrained` for an offline pipeline check.
-Use `--architecture efficientnet_b0` to reproduce the baseline architecture.
+### 고객 여정 지도
 
-Once the model settings and checkpoint are selected using validation metrics,
-evaluate that checkpoint on the held-out test split. Replace `<run-dir>` with
-the directory printed by training.
-
-```powershell
-python -m ml.evaluation.evaluate_classifier 'artifacts/training/<run-dir>/best.pt'
+```mermaid
+flowchart LR
+    choose["사진 선택"] --> submit["검사 요청"]
+    submit --> validate{"파일 검증"}
+    validate -->|"오류 안내"| choose
+    validate -->|"검사 ID 발급"| track["진행률 확인"]
+    track --> result["파일별 결과 확인"]
+    result --> history["이력에서 다시 열기"]
 ```
 
-The evaluator saves `best.test.json` next to the checkpoint. The report includes
-accuracy, macro F1, per-class metrics, the confusion matrix, and the rate of rotten
-apples predicted as fresh.
+| 접점 | 담당자가 하는 일 | 화면에서 확인하는 정보 |
+| --- | --- | --- |
+| 업로드 | 사과 사진을 선택하고 **검사 시작**을 누릅니다. | 파일 형식과 크기에 문제가 있으면 오류를 표시합니다. |
+| 대기·실행 | 같은 화면에서 처리 상황을 봅니다. | 2초마다 상태를 갱신합니다. 완료율에 성공과 실패를 모두 반영합니다. |
+| 결과 | 모델 예측과 선별 후보를 확인합니다. | 배치 일부가 실패해도 성공한 파일의 결과와 실패 사유를 같이 볼 수 있습니다. |
+| 이력 | 파일명이나 상태로 지난 검사를 찾습니다. | 저장된 판정, 추론 시간, 정책 버전을 다시 확인할 수 있습니다. |
 
-See the [model comparison report](docs/apple-classifier-comparison.md) for the
-selection results and latency benchmark, and the
-[EfficientNet-B0 baseline report](docs/efficientnet-b0-baseline.md) for the baseline setup.
+## 시스템 구조
 
-## Run a single-image prediction
-
-Pass a JPEG or PNG image and a local trained checkpoint to the inference CLI.
-Replace the example image path with your own file.
-
-```powershell
-python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/training/mobilenet_v3_small_baseline/best.pt'
+```mermaid
+flowchart TB
+    dashboard["Streamlit 검사 화면"] -->|"업로드 및 조회"| api["FastAPI"]
+    api -->|"저장·조회"| database[("PostgreSQL")]
+    api -->|"이미지 임시 저장"| storage[("공유 업로드 저장소")]
+    api -->|"검사 ID 발행"| redis[("Redis 작업 큐")]
+    redis -->|"검사 ID 전달"| worker["Celery 작업자"]
+    storage -->|"검사 이미지 읽기"| worker
+    worker -->|"외관 분류"| model["PyTorch 사과 분류 모델"]
+    worker -->|"상태·결과 기록"| database
 ```
 
-The JSON output contains the predicted label, its softmax score (`confidence`),
-both class scores, the model architecture, and `inference_ms`. The timer covers
-the forward pass, softmax, and reading the scores back to the host. Load time,
-image decoding, preprocessing, and input transfer are outside that measurement.
-The confidence is a model score. The review policy can be defined separately.
+- **접수** — FastAPI가 파일을 검증하고 작업을 `PENDING`으로 저장합니다. 이미지 파일은 공유 저장소에 임시 보관하고, Redis에 검사 ID를 전달합니다. 클라이언트는 `202 Accepted`와 검사 ID를 받습니다.
+- **처리** — 작업자가 `RUNNING`으로 바꾼 뒤 모델을 실행합니다. 결과와 성공 상태는 한 트랜잭션에서 저장하고, 실패도 PostgreSQL에 기록합니다. 일시적인 추론 오류는 최대 3회까지 시도하며, 처리 종료 후 임시 이미지를 정리합니다.
+- **조회** — Streamlit이 FastAPI에서 상태와 결과를 가져옵니다. 배치는 파일별 작업으로 처리하며, 조회 결과는 업로드 순서에 맞춰 반환합니다.
 
-For a long-running process, create an `AppleClassifier` from
-`ml.inference.classifier` once, then call `predict` with a path or a seekable binary
-stream. Predictions reuse the evaluation transform and loaded model.
+동일한 검사 ID가 큐에 다시 전달돼도 PostgreSQL의 조건부 상태 갱신과 결과 키 제약으로 결과가 한 건만 저장됩니다. 발행 장애가 해소되면 같은 데이터베이스·Redis 설정에서 `python -m worker.requeue --limit 100`으로 대기 작업과 선점 시간이 만료된 작업을 다시 보낼 수 있습니다.
 
-## Run the single-image inspection API
+## 디렉토리
 
-From the repository root, install the API dependencies and set up PostgreSQL and
-Redis. Set the same database URL, Redis URL, and shared upload directory for the
-API and Worker. Replace the example database credentials before running this:
+```text
+VisionGuard-AI/
+├─ app/
+│  ├─ main.py             # FastAPI 시작점과 데이터베이스 연결
+│  ├─ views/              # Streamlit 화면과 HTTP 요청 코드
+│  ├─ controllers/        # 업로드, 검사·배치 상태, 이력 조회
+│  ├─ services/           # 검사 접수와 자동 선별 정책
+│  ├─ repositories/       # 검사 조회와 작업 상태 변경
+│  ├─ models/             # PostgreSQL에 저장할 데이터 구조
+│  ├─ schemas/            # API 응답 형식
+│  ├─ db/                 # 데이터베이스 연결 설정
+│  └─ core/               # 임시 이미지 저장
+├─ worker/                # Redis 연동, Celery 처리와 작업 재발행
+├─ ml/
+│  ├─ datasets/           # 원본 이미지 분할과 전처리
+│  ├─ training/           # 모델 학습과 체크포인트 로딩
+│  ├─ evaluation/         # 테스트 평가와 추론 시간 측정
+│  └─ inference/          # 이미지 추론 모듈과 명령줄 실행
+├─ migrations/            # Alembic 데이터베이스 변경 이력
+├─ notebooks/             # 데이터 탐색 및 분석
+├─ docs/                  # 모델 기준 실험과 비교 보고서
+├─ data/                  # 로컬 데이터와 분할 목록
+└─ artifacts/             # 로컬 모델 가중치, 분석 결과, 임시 이미지
+```
 
-```powershell
-python -m pip install -r requirements-api.txt
-$env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
-$env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
-$env:VISIONGUARD_UPLOAD_DIR = Join-Path (Get-Location) 'artifacts/inspection_uploads'
+코드를 따라볼 때는 [화면](app/views/inspection_dashboard.py) → [검사 API](app/controllers/inspections.py) → [접수 서비스](app/services/inspection_submission.py) → [작업자](worker/tasks.py) → [추론](ml/inference/classifier.py) 순서로 보면 됩니다. 조회 요청은 [저장소 접근 코드](app/repositories/inspections.py)를 통해 PostgreSQL에서 결과를 읽습니다.
+
+## 실행 방법
+
+Python 3.11, 실행 중인 PostgreSQL과 Redis, 학습 체크포인트가 필요합니다. 원본 이미지와 가중치는 Git에 제외되어 있습니다. 가중치가 없다면 아래 [모델 학습](#모델-학습) 절차로 생성합니다.
+
+### 1. 실행 환경 준비
+
+Linux 또는 WSL에서 저장소를 내려받고 CPU 실행용 개발 환경을 준비합니다. PostgreSQL에 빈 데이터베이스를 만들고, Redis에 접속할 수 있는 상태에서 다음으로 넘어갑니다.
+
+```bash
+git clone https://github.com/whatnameshouldido/VisionGuard-AI.git
+cd VisionGuard-AI
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install pillow pandas scikit-learn -r requirements-api.txt -r requirements-ui.txt
+```
+
+### 2. 데이터베이스 갱신과 API 시작
+
+주소와 접속 정보를 환경에 맞게 수정합니다. API와 작업자가 서로 다른 환경에서 실행된다면 두 프로세스 모두 같은 데이터베이스, Redis, 업로드 저장소에 접근할 수 있어야 합니다.
+
+```bash
+export VISIONGUARD_DATABASE_URL='postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
+export VISIONGUARD_REDIS_URL='redis://127.0.0.1:6379/0'
+export VISIONGUARD_UPLOAD_DIR="$PWD/artifacts/inspection_uploads"
 python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a Linux or WSL environment configured for inference, run the Worker from the
-repository root with the same settings. If the API and Worker run on different
-hosts, configure reachable service addresses and mount the same upload volume
-in both processes.
+### 3. 검사 작업자 시작
+
+별도 터미널을 저장소 루트에서 열고 같은 가상환경을 활성화합니다. 2단계의 환경 변수 세 개를 같은 값으로 설정하고 작업자를 실행합니다. 체크포인트 경로가 다르면 `VISIONGUARD_CHECKPOINT`를 수정합니다.
 
 ```bash
+source .venv/bin/activate
+export VISIONGUARD_CHECKPOINT="$PWD/artifacts/training/mobilenet_v3_small_baseline/best.pt"
+export VISIONGUARD_DEVICE=cpu
 python -m celery -A worker.celery_app:celery_app worker --concurrency=1 --loglevel=INFO
 ```
 
-The Worker loads and reuses `artifacts/training/mobilenet_v3_small_baseline/best.pt`.
-Set `VISIONGUARD_CHECKPOINT` for a different local checkpoint, or
-`VISIONGUARD_DEVICE` to `cpu` or `cuda` to override automatic selection.
-Open the interactive API docs at `http://127.0.0.1:8000/docs` or run:
+### 4. Streamlit 화면 시작
 
-```powershell
-curl.exe -F "image=@path/to/apple.jpg" http://127.0.0.1:8000/api/v1/inspections
-```
-
-The endpoint accepts one JPEG or PNG file up to 10 MiB in the multipart field
-`image`. It saves a `PENDING` job and returns HTTP 202 with an inspection ID and
-a `Location` header. Invalid images return 400,
-oversized uploads 413, and missing image fields 422.
-
-- `GET /api/v1/inspections/{id}` returns the current status, attempt count, and
-  prediction fields once available. Missing IDs return 404.
-- `GET /api/v1/inspections?limit=20&offset=0` lists jobs newest first.
-  The limit accepts 1–100.
-
-The Worker changes jobs from `PENDING` to `RUNNING`, then to `SUCCEEDED` or
-`FAILED`. Transient inference errors return the job to `PENDING` for up to
-three total attempts. Redis carries only the inspection ID. The original image
-is temporarily held in shared storage and removed by the Worker after committing
-a terminal status. PostgreSQL holds the status and result.
-
-If publishing fails, the API can still return 202 after saving the job. After a
-broker outage or terminated Worker, run the following with the same DB and Redis
-settings to republish pending jobs and jobs with expired 10-minute leases:
+또 다른 터미널을 저장소 루트에서 열고 화면을 실행합니다. 브라우저에서 [검사 화면](http://127.0.0.1:8501/)을 열어 사진을 업로드합니다. [API 문서](http://127.0.0.1:8000/docs)도 확인할 수 있습니다.
 
 ```bash
-python -m worker.requeue --limit 100
+source .venv/bin/activate
+export VISIONGUARD_API_URL='http://127.0.0.1:8000'
+python -m streamlit run app/views/inspection_dashboard.py --server.address 127.0.0.1 --server.port 8501 --server.headless true
 ```
 
-Republishing is an operator action. PostgreSQL makes the job claim conditional,
-rejects writes from superseded attempts, and allows only one result per job.
+<details>
+<summary>Windows PowerShell에서 직접 실행</summary>
 
-### Submit a batch
-
-Use the multipart field `images` once per file. A batch accepts 1–10 JPEG or PNG
-files, each up to 10 MiB. If validation fails for any file, the entire submission
-is rejected. Image validation errors include a zero-based `detail.file_index`.
+저장소 루트에서 `py -3.11 -m venv .venv`로 가상환경을 만듭니다. 위 설치 명령의 `python` 대신 `.\.venv\Scripts\python.exe`를 사용합니다. PostgreSQL·Redis가 실행 중인 상태에서 아래 세 명령 묶음을 각각 다른 PowerShell 창에서 실행합니다.
 
 ```powershell
-curl.exe -F "images=@path/to/first.jpg" -F "images=@path/to/second.png" http://127.0.0.1:8000/api/v1/inspection-batches
+$env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
+$env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The response is HTTP 202 with a batch ID, individual inspection IDs, and a
-`Location` header. Poll `GET /api/v1/inspection-batches/{id}` for status counts and
-individual results in upload order. Use `(succeeded + failed) / total` for the
-completed fraction. A finished batch reports `PARTIAL_FAILURE` when some jobs
-succeeded and some failed. Individual inspections use the same workers and can
-also be looked up by their original inspection URLs.
-
-## Run the Streamlit inspection dashboard
-
-Start the FastAPI server and Worker as described above. In a separate terminal
-at the repository root, run:
+```powershell
+$env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
+$env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
+$env:VISIONGUARD_DEVICE = 'cpu'
+.\.venv\Scripts\python.exe -m celery -A worker.celery_app:celery_app worker --pool=solo --concurrency=1 --loglevel=INFO
+```
 
 ```powershell
-python -m pip install -r requirements-ui.txt
 $env:VISIONGUARD_API_URL = 'http://127.0.0.1:8000'
-python -m streamlit run app/views/inspection_dashboard.py --server.address 127.0.0.1 --server.port 8501
+.\.venv\Scripts\python.exe -m streamlit run app/views/inspection_dashboard.py --server.address 127.0.0.1 --server.port 8501 --server.headless true
 ```
 
-Open `http://127.0.0.1:8501` and select one or more apple images. One image uses
-the single inspection API, and multiple images use the batch API. The dashboard
-refreshes active inspections every two seconds and stops polling at a terminal
-status. The link includes the current inspection or batch ID so that refreshing
-the page reopens the same results. The progress bar counts both successes and
-failures as completed, with separate outcome counts and a file-by-file table.
+같은 저장소에서 실행하면 기본 업로드·체크포인트 경로를 공유합니다. 업로드 경로를 바꿀 때는 두 창의 `VISIONGUARD_UPLOAD_DIR`을 같은 위치로 지정하세요. `VISIONGUARD_API_URL`에는 FastAPI 포트를 넣고, 브라우저에서는 Streamlit 포트를 엽니다. Windows의 단일 프로세스 작업자는 로컬 검증에 사용했으며, 일반적인 작업자 실행 환경은 Linux 또는 WSL입니다.
 
-The **이력** view lists inspections newest first, 20 per page. Use **파일명 검색**
-and **검사 상태** to search all stored records, then select an inspection and
-click **검사 상세 열기**. The view includes individual jobs from batch uploads.
-Timestamps are displayed in Korea Standard Time (KST).
+</details>
 
-The existing `GET /api/v1/inspections` endpoint accepts optional `status` and
-`filename` filters alongside `limit` and `offset`. For example,
-`/api/v1/inspections?status=SUCCEEDED&filename=apple&limit=20&offset=0`
-lists successful jobs whose filenames contain `apple`, ignoring case.
+## 모델 학습
 
-### Automatic sorting
+1. 사과 원본 사진을 `data/raw/apple_dataset/Original Image/FreshApple/`과 `data/raw/apple_dataset/Original Image/RottenApple/`에 넣습니다. 모델 비교에는 각 클래스 200장, 총 400장의 원본을 사용했습니다.
+2. `python -m pip install jupyter matplotlib seaborn ImageHash`로 분석 도구를 설치합니다. [데이터 분석 노트북](notebooks/01_dataset_analysis.ipynb)의 `PROJECT_ROOT`를 자신의 저장소 절대 경로로 바꾸고 셀을 실행해 `artifacts/eda/image_metadata.csv`를 생성합니다.
+3. 저장소 루트에서 아래 명령을 실행합니다. 같은 출력 디렉토리에 이미 학습 결과가 있다면 다른 경로를 지정합니다.
 
-New successful inspections record the model prediction, automatic sorting decision,
-and policy version together. Policy `v1` uses the model's predicted class score.
+```bash
+python -m ml.datasets.dataset_splitter
+python -m ml.training.train_classifier --epochs 10 --batch-size 8 --output-dir artifacts/training/mobilenet_v3_small_baseline
+python -m ml.evaluation.evaluate_classifier artifacts/training/mobilenet_v3_small_baseline/best.pt
+```
 
-| Model prediction | Score | Automatic sorting |
+원본을 학습·검증·테스트에 70:15:15로 분리하고, 학습 데이터에만 증강을 적용합니다. MobileNetV3-Small을 ImageNet 사전학습 가중치로 초기화한 뒤 검증 Macro F1으로 체크포인트를 고릅니다. 별도 평가 명령이 테스트 결과를 `best.test.json`에 기록합니다. 처음 학습할 때는 사전학습 가중치 다운로드가 필요합니다. 기준 모델을 재현하려면 `--architecture efficientnet_b0`를 지정합니다. [기준 실험 보고서](docs/efficientnet-b0-baseline.md)
+
+추론만 확인하려면 학습 가중치와 이미지 경로를 넣어 다음 명령을 실행합니다.
+
+```bash
+python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/training/mobilenet_v3_small_baseline/best.pt'
+```
+
+## 검사 API
+
+| 요청 | 기능 |
+| --- | --- |
+| `POST /api/v1/inspections` | `image` 필드로 사진 한 장 접수 |
+| `POST /api/v1/inspection-batches` | `images` 필드를 반복해 여러 사진 접수 |
+| `GET /api/v1/inspections/{id}` | 개별 검사 상태와 결과 조회 |
+| `GET /api/v1/inspection-batches/{id}` | 배치 진행률과 파일별 결과 조회 |
+| `GET /api/v1/inspections` | 최신순 이력 조회, `status`·`filename`으로 검색, `limit`·`offset`으로 페이지 이동 |
+
+```bash
+curl -F 'image=@path/to/apple.jpg' http://127.0.0.1:8000/api/v1/inspections
+curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0.0.1:8000/api/v1/inspection-batches
+```
+
+잘못된 이미지가 섞이면 배치 접수 전체를 거절합니다. 접수 후 일부 파일 처리에 실패하면 배치 상태는 `PARTIAL_FAILURE`가 되며 성공한 파일의 결과도 조회할 수 있습니다.
+
+### 자동 선별 정책
+
+| 모델 예측 | 모델 점수 | 자동 선별 |
 | --- | --- | --- |
-| Fresh | At least 95% | Pass candidate |
-| Rotten | At least 90% | Reject candidate |
-| Either class | Below its threshold | Review required |
+| 정상 | 95% 이상 | 통과 후보 |
+| 부패 의심 | 90% 이상 | 제외 후보 |
+| 정상 또는 부패 의심 | 해당 기준 미달 | 재검토 |
 
-These are initial operational thresholds. The scores are model outputs and have
-not been calibrated as probabilities. When changing the thresholds or rules,
-assign a new policy version. Previous results remain readable, and inspections
-created before the policy was added show **미적용**.
+정책 `v1`은 초기 모델 점수 기준입니다. 실제 운영 데이터로 점수 기준을 검증할 예정입니다. 성공한 검사는 모델 예측과 자동 선별 결과, 정책 버전을 함께 저장합니다. 정책 도입 이전에 처리한 검사는 화면에 **미적용**으로 표시합니다.
 
-After updating the code, run `python -m alembic upgrade head` against the API's
-database and restart FastAPI and the Celery Worker. The **자동 선별** column appears
-alongside **모델 예측** in Streamlit.
+## 개발 계획
+
+현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 검사 이력 조회까지 실행할 수 있습니다. 담당자 재검토 및 수정 이력, 통계와 CSV 내보내기는 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.

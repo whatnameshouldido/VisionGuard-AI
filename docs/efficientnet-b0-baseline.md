@@ -44,7 +44,7 @@ Macro F1은 정상과 부패 클래스의 F1을 동일한 비중으로 평균한
 
 ## 재현 방법
 
-[README의 데이터 준비 안내](../README.md#apple-classifier-training)를 따라 분할 파일을 생성한 뒤 저장소 루트에서 실행한다. 출력 경로는 아직 존재하지 않는 디렉터리여야 한다.
+[README의 데이터 준비 안내](../README.md#모델-학습)를 따라 분할 파일을 생성한 뒤 저장소 루트에서 실행한다. 출력 경로는 아직 존재하지 않는 디렉터리여야 한다.
 
 ```powershell
 $env:TORCH_HOME = Join-Path (Get-Location) 'artifacts/torch'

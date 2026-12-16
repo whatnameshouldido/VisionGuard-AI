@@ -32,7 +32,7 @@ MobileNetV3-Small을 기본 학습 모델로 채택했다. 이번 비교에서 �
 
 ## 재현
 
-저장소 루트에서 [README](../README.md#apple-classifier-training)에 따라 분할 파일을 준비한다. 각 학습 출력 디렉터리는 실행 전에 존재하지 않아야 한다.
+저장소 루트에서 [README](../README.md#모델-학습)에 따라 분할 파일을 준비한다. 각 학습 출력 디렉터리는 실행 전에 존재하지 않아야 한다.
 
 ```powershell
 $env:TORCH_HOME = Join-Path (Get-Location) 'artifacts/torch'
