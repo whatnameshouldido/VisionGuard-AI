@@ -201,3 +201,23 @@ The existing `GET /api/v1/inspections` endpoint accepts optional `status` and
 `filename` filters alongside `limit` and `offset`. For example,
 `/api/v1/inspections?status=SUCCEEDED&filename=apple&limit=20&offset=0`
 lists successful jobs whose filenames contain `apple`, ignoring case.
+
+### Automatic sorting
+
+New successful inspections record the model prediction, automatic sorting decision,
+and policy version together. Policy `v1` uses the model's predicted class score.
+
+| Model prediction | Score | Automatic sorting |
+| --- | --- | --- |
+| Fresh | At least 95% | Pass candidate |
+| Rotten | At least 90% | Reject candidate |
+| Either class | Below its threshold | Review required |
+
+These are initial operational thresholds. The scores are model outputs and have
+not been calibrated as probabilities. When changing the thresholds or rules,
+assign a new policy version. Previous results remain readable, and inspections
+created before the policy was added show **미적용**.
+
+After updating the code, run `python -m alembic upgrade head` against the API's
+database and restart FastAPI and the Celery Worker. The **자동 선별** column appears
+alongside **모델 예측** in Streamlit.

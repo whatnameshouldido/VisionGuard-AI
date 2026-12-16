@@ -20,6 +20,11 @@ STATUS_LABELS = {
     "FAILED": "검사 실패",
 }
 LABELS = {"FreshApple": "정상", "RottenApple": "부패 의심"}
+SORTING_LABELS = {
+    "PASS_CANDIDATE": "통과 후보",
+    "REVIEW_REQUIRED": "재검토",
+    "REJECT_CANDIDATE": "제외 후보",
+}
 ERROR_LABELS = {
     "invalid_image": "이미지를 읽을 수 없습니다.",
     "missing_input_or_checkpoint": "이미지 또는 모델 파일을 찾을 수 없습니다.",
@@ -59,6 +64,13 @@ def show_upload():
     st.query_params.inspection = f"{kind}:{inspection_id}"
 
 
+def sorting_label(job: dict) -> str:
+    decision = job.get("sorting_decision")
+    if decision:
+        return SORTING_LABELS.get(decision, decision)
+    return "미적용" if job["status"] == "SUCCEEDED" else "—"
+
+
 def show_results(payload: dict, kind: str):
     status = payload["status"]
     if kind == "inspection-batches":
@@ -83,8 +95,10 @@ def show_results(payload: dict, kind: str):
         {
             "파일명": job["image_filename"],
             "상태": STATUS_LABELS[job["status"]],
-            "판정": LABELS.get(job.get("label"), job.get("label")) or "—",
+            "모델 예측": LABELS.get(job.get("label"), job.get("label")) or "—",
             "모델 점수": f"{job['confidence']:.1%}" if job.get("confidence") is not None else "—",
+            "자동 선별": sorting_label(job),
+            "정책 버전": job.get("sorting_policy_version") or "—",
             "안내": ERROR_LABELS.get(job.get("error_code"), "") or "—",
         }
         for job in jobs
@@ -141,7 +155,8 @@ def show_history():
                 "접수 시각 (KST)": format_created_at(job["created_at"]),
                 "파일명": job["image_filename"],
                 "상태": STATUS_LABELS[job["status"]],
-                "판정": LABELS.get(job.get("label"), job.get("label")) or "—",
+                "모델 예측": LABELS.get(job.get("label"), job.get("label")) or "—",
+                "자동 선별": sorting_label(job),
             }
             for job in jobs
         ], hide_index=True, width="stretch")

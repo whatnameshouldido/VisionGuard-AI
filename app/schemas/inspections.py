@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.models.inspections import InspectionStatus
+from app.services.sorting_policy import SortingDecision
 
 
 class InspectionAccepted(BaseModel):
@@ -23,6 +24,8 @@ class InspectionResponse(InspectionAccepted):
     scores: dict[str, float] | None = None
     architecture: str | None = None
     inference_ms: float | None = None
+    sorting_decision: SortingDecision | None = None
+    sorting_policy_version: str | None = None
 
 
 class BatchStatus(StrEnum):

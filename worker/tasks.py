@@ -11,6 +11,7 @@ from app.core.inspection_storage import upload_path
 from app.db.session import database_url
 from app.models.inspections import InspectionResult, InspectionStatus
 from app.repositories.inspections import MAX_ATTEMPTS, claim_inspection, finish_attempt
+from app.services.sorting_policy import SORTING_POLICY_VERSION, decide_sorting
 from ml.inference.classifier import AppleClassifier, InvalidImageError
 from worker.celery_app import INSPECTION_TASK, celery_app
 
@@ -82,6 +83,8 @@ def run_inspection(task, job_id: str):
                 scores=prediction.scores,
                 architecture=prediction.architecture,
                 inference_ms=prediction.inference_ms,
+                sorting_decision=decide_sorting(prediction.label, prediction.confidence),
+                sorting_policy_version=SORTING_POLICY_VERSION,
             ))
     if not accepted:
         return

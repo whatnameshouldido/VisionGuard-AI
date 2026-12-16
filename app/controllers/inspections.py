@@ -48,6 +48,8 @@ def inspection_response(job: InspectionJob, result: InspectionResult | None) -> 
             "scores": result.scores,
             "architecture": result.architecture,
             "inference_ms": result.inference_ms,
+            "sorting_decision": result.sorting_decision,
+            "sorting_policy_version": result.sorting_policy_version,
         }
         if result is not None else {}
     )

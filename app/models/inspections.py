@@ -57,6 +57,12 @@ class InspectionResult(Base):
     __table_args__ = (
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_inspection_results_confidence"),
         CheckConstraint("inference_ms >= 0", name="ck_inspection_results_inference_ms"),
+        CheckConstraint(
+            "(sorting_decision IS NULL AND sorting_policy_version IS NULL) OR "
+            "(sorting_decision IS NOT NULL AND sorting_policy_version IS NOT NULL "
+            "AND sorting_decision IN ('PASS_CANDIDATE', 'REVIEW_REQUIRED', 'REJECT_CANDIDATE'))",
+            name="ck_inspection_results_sorting",
+        ),
     )
 
     inspection_id: Mapped[UUID] = mapped_column(
@@ -67,3 +73,5 @@ class InspectionResult(Base):
     scores: Mapped[dict[str, float]] = mapped_column(JSONB)
     architecture: Mapped[str]
     inference_ms: Mapped[float]
+    sorting_decision: Mapped[str | None]
+    sorting_policy_version: Mapped[str | None]
