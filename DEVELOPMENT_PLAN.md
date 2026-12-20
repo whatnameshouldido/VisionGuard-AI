@@ -51,6 +51,7 @@ Streamlit → FastAPI → Redis/Celery → PyTorch Worker
 | GET | `/api/v1/inspections` | 검사 목록 조회 |
 | POST | `/api/v1/inspections/{id}/reviews` | 검토 결과 등록 |
 | GET | `/api/v1/dashboard/summary` | 검사 통계 조회 |
+| GET | `/api/v1/inspection-exports` | 검사 기록 CSV 내보내기 |
 | GET | `/api/v1/models` | 모델 버전 조회 |
 | PUT | `/api/v1/sorting-policies/{id}` | 선별 정책 수정 |
 
@@ -115,4 +116,6 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 
 [자동 선별 정책 v1](./app/services/sorting_policy.py)을 적용했다. 정상 예측 점수 95% 이상은 통과 후보, 부패 예측 점수 90% 이상은 제외 후보로 분류하고 나머지는 재검토 대상으로 남긴다. 초기 기준으로 정한 점수이며 운영 데이터에서 검증할 필요가 있다. 새 검사에는 모델 예측과 선별 결정, 정책 버전을 함께 저장하고 Streamlit 결과·이력에 표시한다.
 
-담당자는 [Streamlit 검사 상세](./app/views/inspection_dashboard.py)에서 재검토 대상의 통과·제외 판정과 사유를 기록할 수 있다. 수정 번호를 확인해 동시 변경 시 오래된 판정이 반영되는 것을 막으며, [재검토 이력](./migrations/versions/0005_inspection_reviews.py)에 담당자 이름과 시각을 남긴다. 다음 단계는 검사 통계와 CSV 내보내기다.
+담당자는 [Streamlit 검사 상세](./app/views/inspection_dashboard.py)에서 재검토 대상의 통과·제외 판정과 사유를 기록할 수 있다. 수정 번호를 확인해 동시 변경 시 오래된 판정이 반영되는 것을 막으며, [재검토 이력](./migrations/versions/0005_inspection_reviews.py)에 담당자 이름과 시각을 남긴다.
+
+[검사 통계와 CSV API](./app/controllers/inspection_reports.py)를 연결했다. 한국 표준시의 접수일 기준으로 처리 상태, 자동 선별, 최신 재검토 판정을 집계하고 Streamlit 통계 화면에 표시한다. 통계 기간이나 이력 검색 조건에 맞는 전체 검사 기록을 CSV로 내려받을 수 있다.

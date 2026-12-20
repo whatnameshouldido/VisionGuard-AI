@@ -1,12 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
 from app.views.inspection_api import (
-    InspectionAPIError, inspection_history, inspection_reviews, inspection_status,
-    submit_images, submit_review,
+    InspectionAPIError, download_inspections, inspection_history, inspection_reviews,
+    inspection_status, inspection_summary, submit_images, submit_review,
 )
 
 
@@ -246,6 +246,82 @@ def show_history():
     if following.button("다음", disabled=len(records) <= HISTORY_PAGE_SIZE):
         st.session_state.history_offset = offset + HISTORY_PAGE_SIZE
         st.rerun()
+    params = {"review_pending": "true"} if review_pending else {}
+    if status:
+        params["status"] = status
+    if filename:
+        params["filename"] = filename
+    show_csv_download("history", params)
+
+
+def show_csv_download(view: str, params: dict):
+    cache_key = f"{view}_csv"
+    prepared = st.session_state.get(cache_key)
+    if prepared and prepared[0] != params:
+        st.session_state.pop(cache_key)
+        prepared = None
+    if st.button("CSV 준비", key=f"{view}_prepare_csv"):
+        try:
+            with st.spinner("조회 조건에 맞는 기록을 모으는 중입니다."):
+                prepared = (params, download_inspections(params))
+        except InspectionAPIError as error:
+            st.error(str(error))
+            return
+        st.session_state[cache_key] = prepared
+    if prepared:
+        st.download_button(
+            "CSV 내려받기", data=prepared[1], file_name="visionguard-inspections.csv",
+            mime="text/csv", key=f"{view}_download_csv", on_click="ignore",
+        )
+
+
+def show_statistics():
+    st.header("검사 통계")
+    today = datetime.now(KST).date()
+    start, end = st.session_state.get("statistics_period", (today - timedelta(days=29), today))
+    with st.form("statistics_period_form"):
+        left, right = st.columns(2)
+        new_start = left.date_input("시작일 (KST)", value=start)
+        new_end = right.date_input("종료일 (KST)", value=end)
+        if st.form_submit_button("조회", type="primary"):
+            if new_start > new_end:
+                st.error("시작일을 종료일과 같거나 이전으로 선택해 주세요.")
+                return
+            start, end = new_start, new_end
+            st.session_state.statistics_period = (start, end)
+
+    try:
+        summary = inspection_summary(start, end)
+    except InspectionAPIError as error:
+        st.error(str(error))
+        return
+
+    statuses = summary["statuses"]
+    labels = ("전체 접수", "대기", "실행", "성공", "실패")
+    counts = (summary["total"], *(statuses[key] for key in ("PENDING", "RUNNING", "SUCCEEDED", "FAILED")))
+    for column, label, count in zip(st.columns(5), labels, counts):
+        column.metric(label, count)
+    if not summary["total"]:
+        st.info("선택한 기간에 접수된 검사가 없습니다.")
+    else:
+        st.subheader("일별 접수 건수")
+        st.bar_chart(
+            [{"접수일": row["date"], "건수": row["total"]} for row in summary["daily"]],
+            x="접수일", y="건수",
+        )
+        left, right = st.columns(2)
+        sorting_labels = {**SORTING_LABELS, "UNAPPLIED": "미적용"}
+        left.subheader("자동 선별")
+        left.table([
+            {"선별 결과": label, "건수": summary["sorting"][key]}
+            for key, label in sorting_labels.items()
+        ])
+        right.subheader("담당자 재검토")
+        right.table([
+            {"검토 결과": label, "건수": summary["reviews"][key]}
+            for key, label in (("PENDING", "대기"), ("PASS", "통과"), ("REJECT", "제외"))
+        ])
+    show_csv_download("statistics", {"date_from": start.isoformat(), "date_to": end.isoformat()})
 
 
 def show_inspection(reference: str):
@@ -308,9 +384,11 @@ def show_inspection(reference: str):
 
 st.set_page_config(page_title="VisionGuard AI · 사과 검사", layout="wide")
 st.title("VisionGuard AI")
-view = st.radio("화면", ("검사", "이력"), key="dashboard_view", horizontal=True, label_visibility="collapsed")
+view = st.radio("화면", ("검사", "이력", "통계"), key="dashboard_view", horizontal=True, label_visibility="collapsed")
 if view == "이력":
     show_history()
+elif view == "통계":
+    show_statistics()
 else:
     show_upload()
     if reference := st.query_params.get("inspection"):

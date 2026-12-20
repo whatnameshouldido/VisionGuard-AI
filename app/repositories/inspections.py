@@ -85,6 +85,11 @@ def list_inspections(
         .limit(limit)
         .offset(offset)
     )
+    query = filter_inspections(query, status=status, filename=filename, review_pending=review_pending)
+    return session.execute(query).all()
+
+
+def filter_inspections(query, *, status=None, filename=None, review_pending=False):
     if status is not None:
         query = query.where(InspectionJob.status == status)
     if filename:
@@ -92,13 +97,13 @@ def list_inspections(
     if review_pending:
         has_review = select(InspectionReview.inspection_id).where(
             InspectionReview.inspection_id == InspectionJob.id
-        ).exists()
+        ).correlate(InspectionJob).exists()
         query = query.where(
             InspectionJob.status == InspectionStatus.SUCCEEDED,
             InspectionResult.sorting_decision == SortingDecision.REVIEW_REQUIRED,
             ~has_review,
         )
-    return session.execute(query).all()
+    return query
 
 
 def get_batch_inspections(session: Session, batch_id: UUID):

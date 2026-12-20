@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from typing import BinaryIO
 from uuid import UUID
 
@@ -11,7 +12,7 @@ class InspectionAPIError(Exception):
         self.status_code = status_code
 
 
-def request_json(method: str, path: str, *, expected_type: type = dict, **kwargs) -> dict | list:
+def request_api(method: str, path: str, **kwargs) -> httpx.Response:
     base_url = os.environ.get("VISIONGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
     try:
         response = httpx.request(
@@ -37,7 +38,11 @@ def request_json(method: str, path: str, *, expected_type: type = dict, **kwargs
         else:
             message = f"검사 서버가 요청을 처리하지 못했습니다 ({response.status_code})."
         raise InspectionAPIError(message, status_code=response.status_code)
+    return response
 
+
+def request_json(method: str, path: str, *, expected_type: type = dict, **kwargs) -> dict | list:
+    response = request_api(method, path, **kwargs)
     try:
         payload = response.json()
     except ValueError as error:
@@ -91,3 +96,17 @@ def submit_review(
             "expected_revision": expected_revision,
         },
     )
+
+
+def inspection_summary(date_from: date, date_to: date) -> dict:
+    return request_json(
+        "GET", "dashboard/summary",
+        params={"date_from": date_from.isoformat(), "date_to": date_to.isoformat()},
+    )
+
+
+def download_inspections(params: dict) -> bytes:
+    response = request_api("GET", "inspection-exports", params=params)
+    if not response.headers.get("Content-Type", "").startswith("text/csv"):
+        raise InspectionAPIError("검사 서버가 CSV 파일을 반환하지 않았습니다.")
+    return response.content

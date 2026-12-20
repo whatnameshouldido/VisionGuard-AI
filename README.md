@@ -15,6 +15,7 @@
 | 자동 선별 | 정상·부패 의심 예측과 점수에 따라 통과 후보, 재검토, 제외 후보를 표시합니다. |
 | 담당자 재검토 | 재검토 대상에 통과·제외 판정을 기록하고 담당자, 사유, 변경 이력을 확인합니다. |
 | 이력 검색 | 파일명과 상태를 조합해 검사 이력을 검색하고 이전 결과를 다시 엽니다. |
+| 검사 통계·CSV | 기간별 검사 건수와 판정 분포를 보고, 조회 조건에 맞는 기록을 내려받습니다. |
 
 기본 모델은 **MobileNetV3-Small**입니다. 동일한 테스트 사진 60장에서 MobileNetV3-Small은 60장, EfficientNet-B0는 59장을 맞혔습니다. 모델 선정에도 사용한 데이터이므로 결과는 해당 비교 실험의 범위에서 해석합니다. [모델 비교 보고서](docs/apple-classifier-comparison.md)
 
@@ -220,6 +221,8 @@ python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/train
 | `GET /api/v1/inspections` | 최신순 이력 조회, `status`·`filename`으로 검색, `limit`·`offset`으로 페이지 이동 |
 | `GET /api/v1/inspections/{id}/reviews` | 담당자 재검토 이력을 최신 수정부터 조회 |
 | `POST /api/v1/inspections/{id}/reviews` | 최종 판정·담당자·사유를 새 수정 기록으로 추가 |
+| `GET /api/v1/dashboard/summary` | `date_from`·`date_to` 기간의 검사·선별·재검토 집계 |
+| `GET /api/v1/inspection-exports` | 기간 또는 이력 검색 조건에 맞는 검사 기록을 CSV로 반환 |
 
 ```bash
 curl -F 'image=@path/to/apple.jpg' http://127.0.0.1:8000/api/v1/inspections
@@ -246,6 +249,12 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 기존 로컬 환경을 갱신할 때는 같은 데이터베이스 설정에서 `python -m alembic upgrade head`를 실행하고 FastAPI와 Streamlit을 다시 시작합니다.
 
+### 검사 통계와 CSV 내보내기
+
+**통계** 화면은 기본으로 최근 30일 동안 접수된 검사를 보여줍니다. 기간의 시작일과 종료일은 한국 표준시 기준으로 모두 포함합니다. 단일 검사와 일괄 검사에 속한 사진은 각각 검사 한 건으로 집계합니다. 일별 접수 건수, 현재 처리 상태, 성공한 검사의 자동 선별 결과, 최신 담당자 판정을 확인할 수 있습니다.
+
+**통계**에서는 선택한 기간을, **이력**에서는 현재 적용한 파일명·상태·재검토 대기 조건을 사용합니다. **CSV 준비**를 누른 뒤 **CSV 내려받기**로 조건에 맞는 전체 기록을 저장합니다. 현재 페이지의 표시 건수와 관계없이 기록을 내보내며, 검사마다 모델 예측, 자동 선별 결과, 최신 담당자 판정과 사유를 한 행에 담습니다. 한국 표준시 시각과 UTF-8 BOM을 사용합니다.
+
 ## 개발 계획
 
-현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 검사 이력 조회와 담당자 재검토까지 실행할 수 있습니다. 통계와 CSV 내보내기는 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
+현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 이력 조회, 담당자 재검토, 통계와 CSV 내보내기를 실행할 수 있습니다. 향후 일정은 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
