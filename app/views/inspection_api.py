@@ -32,7 +32,7 @@ def request_json(method: str, path: str, *, expected_type: type = dict, **kwargs
             message = "파일 크기 제한을 초과했습니다."
         elif isinstance(detail, dict) and isinstance(detail.get("file_index"), int):
             message = f"{detail['file_index'] + 1}번째 이미지 파일을 확인해 주세요."
-        elif method == "POST" and response.status_code in (400, 422):
+        elif "files" in kwargs and response.status_code in (400, 422):
             message = "비어 있거나 손상된 파일이 있는지, JPEG 또는 PNG 형식인지 확인해 주세요."
         else:
             message = f"검사 서버가 요청을 처리하지 못했습니다 ({response.status_code})."
@@ -62,10 +62,32 @@ def inspection_status(kind: str, inspection_id: UUID) -> dict:
     return request_json("GET", f"{kind}/{inspection_id}")
 
 
-def inspection_history(limit: int, offset: int, status: str | None, filename: str) -> list[dict]:
+def inspection_history(
+    limit: int, offset: int, status: str | None, filename: str, review_pending: bool = False
+) -> list[dict]:
     params = {"limit": limit, "offset": offset}
     if status:
         params["status"] = status
     if filename:
         params["filename"] = filename
+    if review_pending:
+        params["review_pending"] = "true"
     return request_json("GET", "inspections", expected_type=list, params=params)
+
+
+def inspection_reviews(inspection_id: str) -> list[dict]:
+    return request_json("GET", f"inspections/{inspection_id}/reviews", expected_type=list)
+
+
+def submit_review(
+    inspection_id: str, decision: str, reviewer: str, reason: str, expected_revision: int
+) -> dict:
+    return request_json(
+        "POST", f"inspections/{inspection_id}/reviews",
+        json={
+            "decision": decision,
+            "reviewer": reviewer,
+            "reason": reason,
+            "expected_revision": expected_revision,
+        },
+    )

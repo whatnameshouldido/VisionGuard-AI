@@ -7,12 +7,18 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app.models.inspections import InspectionBatch, InspectionJob, InspectionResult, InspectionStatus
-from app.repositories.inspections import get_batch_inspections, get_inspection, list_inspections
+from app.models.inspections import (
+    InspectionBatch, InspectionJob, InspectionResult, InspectionReview, InspectionStatus,
+)
+from app.repositories.inspections import (
+    get_batch_inspections, get_inspection, inspection_review_query, list_inspections,
+)
 from app.schemas.inspections import (
     BatchAccepted, BatchResponse, BatchStatus, InspectionAccepted, InspectionResponse,
+    ReviewResponse, ReviewSubmission,
 )
 from app.services.inspection_submission import submit_inspections
+from app.services.sorting_policy import SortingDecision
 from ml.inference.classifier import InvalidImageError, read_rgb
 
 
@@ -184,6 +190,49 @@ def read_inspection(inspection_id: UUID, session: DatabaseSession) -> Inspection
     return inspection_response(*record)
 
 
+def require_reviewable_inspection(session: Session, inspection_id: UUID, *, lock: bool = False) -> None:
+    record = get_inspection(session, inspection_id, lock=lock)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Inspection not found.")
+    job, result = record
+    if (
+        job.status != InspectionStatus.SUCCEEDED
+        or result is None
+        or result.sorting_decision != SortingDecision.REVIEW_REQUIRED
+    ):
+        raise HTTPException(status_code=409, detail="Inspection is not eligible for review.")
+
+
+@router.get("/inspections/{inspection_id}/reviews", response_model=list[ReviewResponse])
+def read_reviews(inspection_id: UUID, session: DatabaseSession) -> list[ReviewResponse]:
+    require_reviewable_inspection(session, inspection_id)
+    reviews = session.scalars(inspection_review_query(inspection_id))
+    return [ReviewResponse.model_validate(review) for review in reviews]
+
+
+@router.post("/inspections/{inspection_id}/reviews", response_model=ReviewResponse, status_code=201)
+def record_review(
+    inspection_id: UUID, submission: ReviewSubmission, session: DatabaseSession
+) -> ReviewResponse:
+    with session.begin():
+        require_reviewable_inspection(session, inspection_id, lock=True)
+        latest = session.scalar(inspection_review_query(inspection_id).limit(1))
+        revision = latest.revision if latest else 0
+        if revision != submission.expected_revision:
+            raise HTTPException(status_code=409, detail="A newer review already exists.")
+        review = InspectionReview(
+            inspection_id=inspection_id,
+            revision=revision + 1,
+            decision=submission.decision,
+            reviewer=submission.reviewer,
+            reason=submission.reason,
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(review)
+        payload = ReviewResponse.model_validate(review)
+    return payload
+
+
 @router.get("/inspections", response_model=list[InspectionResponse])
 def read_inspections(
     session: DatabaseSession,
@@ -191,8 +240,10 @@ def read_inspections(
     offset: Annotated[int, Query(ge=0)] = 0,
     status: InspectionStatus | None = None,
     filename: Annotated[str | None, Query(max_length=255)] = None,
+    review_pending: bool = False,
 ) -> list[InspectionResponse]:
     records = list_inspections(
-        session, limit, offset, status=status, filename=filename.strip() if filename else None
+        session, limit, offset, status=status,
+        filename=filename.strip() if filename else None, review_pending=review_pending,
     )
     return [inspection_response(*record) for record in records]

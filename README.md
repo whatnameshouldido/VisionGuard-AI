@@ -13,6 +13,7 @@
 | 단일·일괄 검사 | JPEG·PNG 사진을 최대 10장, 파일당 10 MiB까지 접수합니다. |
 | 진행률 및 결과 조회 | 대기·실행·성공·실패 건수와 파일별 예측, 모델 점수, 실패 사유를 확인합니다. |
 | 자동 선별 | 정상·부패 의심 예측과 점수에 따라 통과 후보, 재검토, 제외 후보를 표시합니다. |
+| 담당자 재검토 | 재검토 대상에 통과·제외 판정을 기록하고 담당자, 사유, 변경 이력을 확인합니다. |
 | 이력 검색 | 파일명과 상태를 조합해 검사 이력을 검색하고 이전 결과를 다시 엽니다. |
 
 기본 모델은 **MobileNetV3-Small**입니다. 동일한 테스트 사진 60장에서 MobileNetV3-Small은 60장, EfficientNet-B0는 59장을 맞혔습니다. 모델 선정에도 사용한 데이터이므로 결과는 해당 비교 실험의 범위에서 해석합니다. [모델 비교 보고서](docs/apple-classifier-comparison.md)
@@ -29,12 +30,14 @@ flowchart LR
         batch(["여러 사진 접수"])
         track(["검사 진행률 확인"])
         outcome(["파일별 예측과 선별 결과 확인"])
+        review(["담당자 재검토와 최종 판정 기록"])
         history(["이력 검색과 상세 결과 다시 열기"])
     end
     operator --> single
     operator --> batch
     operator --> track
     operator --> outcome
+    operator --> review
     operator --> history
 ```
 
@@ -47,6 +50,8 @@ flowchart LR
     validate -->|"오류 안내"| choose
     validate -->|"검사 ID 발급"| track["진행률 확인"]
     track --> result["파일별 결과 확인"]
+    result -->|"재검토 대상"| review["최종 판정과 사유 저장"]
+    review --> history
     result --> history["이력에서 다시 열기"]
 ```
 
@@ -213,6 +218,8 @@ python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/train
 | `GET /api/v1/inspections/{id}` | 개별 검사 상태와 결과 조회 |
 | `GET /api/v1/inspection-batches/{id}` | 배치 진행률과 파일별 결과 조회 |
 | `GET /api/v1/inspections` | 최신순 이력 조회, `status`·`filename`으로 검색, `limit`·`offset`으로 페이지 이동 |
+| `GET /api/v1/inspections/{id}/reviews` | 담당자 재검토 이력을 최신 수정부터 조회 |
+| `POST /api/v1/inspections/{id}/reviews` | 최종 판정·담당자·사유를 새 수정 기록으로 추가 |
 
 ```bash
 curl -F 'image=@path/to/apple.jpg' http://127.0.0.1:8000/api/v1/inspections
@@ -231,6 +238,14 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 정책 `v1`은 초기 모델 점수 기준입니다. 실제 운영 데이터로 점수 기준을 검증할 예정입니다. 성공한 검사는 모델 예측과 자동 선별 결과, 정책 버전을 함께 저장합니다. 정책 도입 이전에 처리한 검사는 화면에 **미적용**으로 표시합니다.
 
+### 담당자 재검토
+
+이력 화면에서 **재검토 대기만 보기**를 켜면 아직 담당자 판정이 없는 항목을 찾을 수 있습니다. 배치 결과에서도 재검토 대상의 개별 상세를 열 수 있습니다. 상세에서 **통과** 또는 **제외**를 선택하고 담당자 이름과 사유를 저장합니다. 수정할 때마다 이전 기록을 보존하고, 가장 최신 기록을 최종 판정으로 표시합니다. 담당자 이름은 화면에서 입력한 값을 기록합니다.
+
+재검토 기록은 모델 예측, 자동 선별 결과, 정책 버전과 별도로 저장합니다. 저장 요청에는 화면에서 확인한 `expected_revision`을 보냅니다. 처음 등록할 때는 `0`을 보내며, 다른 담당자가 먼저 저장했다면 `409 Conflict`로 응답해 최신 판정을 보고 다시 결정할 수 있게 합니다.
+
+기존 로컬 환경을 갱신할 때는 같은 데이터베이스 설정에서 `python -m alembic upgrade head`를 실행하고 FastAPI와 Streamlit을 다시 시작합니다.
+
 ## 개발 계획
 
-현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 검사 이력 조회까지 실행할 수 있습니다. 담당자 재검토 및 수정 이력, 통계와 CSV 내보내기는 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
+현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 검사 이력 조회와 담당자 재검토까지 실행할 수 있습니다. 통계와 CSV 내보내기는 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.

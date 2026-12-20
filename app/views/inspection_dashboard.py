@@ -4,7 +4,10 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from app.views.inspection_api import InspectionAPIError, inspection_history, inspection_status, submit_images
+from app.views.inspection_api import (
+    InspectionAPIError, inspection_history, inspection_reviews, inspection_status,
+    submit_images, submit_review,
+)
 
 
 MAX_FILES = 10
@@ -25,6 +28,7 @@ SORTING_LABELS = {
     "REVIEW_REQUIRED": "재검토",
     "REJECT_CANDIDATE": "제외 후보",
 }
+REVIEW_LABELS = {"PASS": "통과", "REJECT": "제외"}
 ERROR_LABELS = {
     "invalid_image": "이미지를 읽을 수 없습니다.",
     "missing_input_or_checkpoint": "이미지 또는 모델 파일을 찾을 수 없습니다.",
@@ -121,11 +125,74 @@ def open_history_inspection(inspection_id: str):
     st.session_state.dashboard_view = "검사"
 
 
+def save_review(inspection_id: str, revision: int):
+    reviewer = st.session_state[f"reviewer_{inspection_id}"].strip()
+    reason = st.session_state[f"review_reason_{inspection_id}"].strip()
+    decision = st.session_state[f"review_decision_{inspection_id}"]
+    feedback_key = f"review_feedback_{inspection_id}"
+    if not decision or not reviewer or not reason:
+        st.session_state[feedback_key] = (False, "최종 판정, 담당자 이름, 사유를 모두 입력해 주세요.")
+        return
+    try:
+        submit_review(
+            inspection_id, decision, reviewer, reason, revision,
+        )
+    except InspectionAPIError as error:
+        message = (
+            "다른 검토 기록이 추가됐습니다. 최신 결정을 확인하고 다시 저장해 주세요."
+            if error.status_code == 409 else str(error)
+        )
+        st.session_state[feedback_key] = (False, message)
+    else:
+        st.session_state[feedback_key] = (True, "검토 결정을 저장했습니다.")
+
+
+def show_review(inspection_id: str):
+    st.subheader("담당자 재검토")
+    feedback = st.session_state.pop(f"review_feedback_{inspection_id}", None)
+    if feedback:
+        saved, message = feedback
+        (st.success if saved else st.error)(message)
+    try:
+        reviews = inspection_reviews(inspection_id)
+    except InspectionAPIError as error:
+        st.warning(str(error))
+        return
+
+    latest = reviews[0] if reviews else None
+    if latest:
+        st.write(f"**현재 최종 판정 · {REVIEW_LABELS[latest['decision']]}**")
+        st.dataframe([
+            {
+                "수정 번호": review["revision"],
+                "판정": REVIEW_LABELS[review["decision"]],
+                "담당자": review["reviewer"],
+                "사유": review["reason"],
+                "검토 시각 (KST)": format_created_at(review["created_at"]),
+            }
+            for review in reviews
+        ], hide_index=True, width="stretch")
+
+    with st.form(f"review_form_{inspection_id}"):
+        st.selectbox(
+            "최종 판정", list(REVIEW_LABELS), index=None,
+            format_func=REVIEW_LABELS.__getitem__, key=f"review_decision_{inspection_id}",
+        )
+        st.text_input("담당자 이름", max_chars=80, key=f"reviewer_{inspection_id}")
+        st.text_area("판정 사유", max_chars=1000, key=f"review_reason_{inspection_id}")
+        st.form_submit_button(
+            "수정 기록 저장" if latest else "검토 결정 저장",
+            on_click=save_review,
+            args=(inspection_id, latest["revision"] if latest else 0),
+        )
+
+
 def show_history():
     st.header("검사 이력")
-    status, filename = st.session_state.get("history_filters", (None, ""))
+    status, filename, review_pending = st.session_state.get("history_query", (None, "", False))
     st.session_state.setdefault("history_filter_filename", filename)
     st.session_state.setdefault("history_filter_status", status)
+    st.session_state.setdefault("history_filter_review_pending", review_pending)
     with st.form("history_search_form"):
         draft_filename = st.text_input("파일명 검색", max_chars=255, key="history_filter_filename")
         draft_status = st.selectbox(
@@ -134,14 +201,16 @@ def show_history():
             format_func=lambda value: STATUS_LABELS.get(value, "전체"),
             key="history_filter_status",
         )
+        draft_review_pending = st.checkbox("재검토 대기만 보기", key="history_filter_review_pending")
         if st.form_submit_button("검색", type="primary"):
             status, filename = draft_status, draft_filename.strip()
-            st.session_state.history_filters = (status, filename)
+            review_pending = draft_review_pending
+            st.session_state.history_query = (status, filename, review_pending)
             st.session_state.history_offset = 0
 
     offset = st.session_state.get("history_offset", 0)
     try:
-        records = inspection_history(HISTORY_PAGE_SIZE + 1, offset, status, filename)
+        records = inspection_history(HISTORY_PAGE_SIZE + 1, offset, status, filename, review_pending)
     except InspectionAPIError as error:
         st.error(str(error))
         if st.button("이력 다시 조회"):
@@ -215,11 +284,26 @@ def show_inspection(reference: str):
                     st.session_state.stop_polling = done
                     st.rerun()
         if st.session_state.snapshot is not None:
-            show_results(st.session_state.snapshot, kind)
+            snapshot = st.session_state.snapshot
+            show_results(snapshot, kind)
+            if kind == "inspections" and snapshot.get("sorting_decision") == "REVIEW_REQUIRED":
+                show_review(str(inspection_id))
         elif st.session_state.stop_polling and not refresh:
             st.warning("해당 검사 ID를 찾을 수 없습니다.")
 
     poll()
+    if kind == "inspection-batches" and st.session_state.snapshot and st.session_state.stop_polling:
+        reviewable = {
+            job["id"]: f"{job['image_filename']} · {job['id'][:8]}"
+            for job in st.session_state.snapshot["jobs"]
+            if job.get("sorting_decision") == "REVIEW_REQUIRED"
+        }
+        if reviewable:
+            selected = st.selectbox(
+                "재검토할 검사", list(reviewable), index=None, format_func=reviewable.__getitem__
+            )
+            if selected:
+                st.button("재검토 열기", on_click=open_history_inspection, args=(selected,))
 
 
 st.set_page_config(page_title="VisionGuard AI · 사과 검사", layout="wide")

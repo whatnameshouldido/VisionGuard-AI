@@ -1,8 +1,9 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.inspections import InspectionStatus
 from app.services.sorting_policy import SortingDecision
@@ -50,3 +51,24 @@ class BatchResponse(BatchAccepted):
     succeeded: int
     failed: int
     jobs: list[InspectionResponse]
+
+
+ReviewDecision = Literal["PASS", "REJECT"]
+
+
+class ReviewSubmission(BaseModel):
+    decision: ReviewDecision
+    reviewer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    expected_revision: Annotated[int, Field(ge=0)]
+
+
+class ReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    inspection_id: UUID
+    revision: int
+    decision: ReviewDecision
+    reviewer: str
+    reason: str
+    created_at: datetime

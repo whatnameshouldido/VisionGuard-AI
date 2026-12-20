@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,3 +75,23 @@ class InspectionResult(Base):
     inference_ms: Mapped[float]
     sorting_decision: Mapped[str | None]
     sorting_policy_version: Mapped[str | None]
+
+
+class InspectionReview(Base):
+    __tablename__ = "inspection_reviews"
+    __table_args__ = (
+        CheckConstraint("revision > 0", name="ck_inspection_reviews_positive_revision"),
+        CheckConstraint(
+            "decision IN ('PASS', 'REJECT')",
+            name="ck_inspection_reviews_decision",
+        ),
+    )
+
+    inspection_id: Mapped[UUID] = mapped_column(
+        ForeignKey("inspection_results.inspection_id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    decision: Mapped[str]
+    reviewer: Mapped[str] = mapped_column(String(80))
+    reason: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

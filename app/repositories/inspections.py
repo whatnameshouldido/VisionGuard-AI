@@ -4,7 +4,10 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models.inspections import InspectionBatch, InspectionJob, InspectionResult, InspectionStatus
+from app.models.inspections import (
+    InspectionBatch, InspectionJob, InspectionResult, InspectionReview, InspectionStatus,
+)
+from app.services.sorting_policy import SortingDecision
 
 
 MAX_ATTEMPTS = 3
@@ -59,8 +62,10 @@ def finish_attempt(session: Session, inspection_id: UUID, attempt: int, status: 
     return updated is not None
 
 
-def get_inspection(session: Session, inspection_id: UUID):
+def get_inspection(session: Session, inspection_id: UUID, *, lock: bool = False):
     query = select(InspectionJob, InspectionResult).outerjoin(InspectionResult)
+    if lock:
+        query = query.with_for_update(of=InspectionJob)
     return session.execute(query.where(InspectionJob.id == inspection_id)).one_or_none()
 
 
@@ -71,6 +76,7 @@ def list_inspections(
     *,
     status: InspectionStatus | None = None,
     filename: str | None = None,
+    review_pending: bool = False,
 ):
     query = (
         select(InspectionJob, InspectionResult)
@@ -83,6 +89,15 @@ def list_inspections(
         query = query.where(InspectionJob.status == status)
     if filename:
         query = query.where(InspectionJob.image_filename.icontains(filename, autoescape=True))
+    if review_pending:
+        has_review = select(InspectionReview.inspection_id).where(
+            InspectionReview.inspection_id == InspectionJob.id
+        ).exists()
+        query = query.where(
+            InspectionJob.status == InspectionStatus.SUCCEEDED,
+            InspectionResult.sorting_decision == SortingDecision.REVIEW_REQUIRED,
+            ~has_review,
+        )
     return session.execute(query).all()
 
 
@@ -95,3 +110,9 @@ def get_batch_inspections(session: Session, batch_id: UUID):
         .order_by(InspectionJob.batch_position)
     )
     return session.execute(query).all()
+
+
+def inspection_review_query(inspection_id: UUID):
+    return select(InspectionReview).where(
+        InspectionReview.inspection_id == inspection_id
+    ).order_by(InspectionReview.revision.desc())
