@@ -119,3 +119,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 담당자는 [Streamlit 검사 상세](./app/views/inspection_dashboard.py)에서 재검토 대상의 통과·제외 판정과 사유를 기록할 수 있다. 수정 번호를 확인해 동시 변경 시 오래된 판정이 반영되는 것을 막으며, [재검토 이력](./migrations/versions/0005_inspection_reviews.py)에 담당자 이름과 시각을 남긴다.
 
 [검사 통계와 CSV API](./app/controllers/inspection_reports.py)를 연결했다. 한국 표준시의 접수일 기준으로 처리 상태, 자동 선별, 최신 재검토 판정을 집계하고 Streamlit 통계 화면에 표시한다. 통계 기간이나 이력 검색 조건에 맞는 전체 검사 기록을 CSV로 내려받을 수 있다.
+
+[표면 결함 탐지 데이터](./docs/apple-defect-dataset.md)로 SSDA v1.0.0을 선정했다. 배포본 710장을 검증하고 범위를 벗어난 경계 상자 1개를 학습용 사본에서 보정했다. 긁힘과 해충 피해를 대상으로 YOLO 학습 설정을 생성했으며, 다음 실험은 이 분할에서 기준 탐지 성능을 측정하는 작업이다.
