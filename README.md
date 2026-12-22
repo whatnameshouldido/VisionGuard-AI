@@ -259,4 +259,4 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 이력 조회, 담당자 재검토, 통계와 CSV 내보내기를 실행할 수 있습니다. 향후 일정은 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
 
-표면 결함 위치 탐지를 위한 데이터 준비와 검증 결과는 [사과 표면 결함 탐지 데이터](docs/apple-defect-dataset.md)에 정리했습니다.
+표면 결함 위치 탐지의 [데이터 준비](docs/apple-defect-dataset.md)와 [YOLOv8n 기준 실험](docs/apple-defect-baseline.md)을 정리했습니다. 기준 실험은 SSDA 검증 142장에서 mAP50 66.53%, mAP50–95 32.29%를 기록했습니다.
