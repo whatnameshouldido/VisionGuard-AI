@@ -75,6 +75,7 @@ class InspectionResult(Base):
     inference_ms: Mapped[float]
     sorting_decision: Mapped[str | None]
     sorting_policy_version: Mapped[str | None]
+    defect_detection: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class InspectionReview(Base):

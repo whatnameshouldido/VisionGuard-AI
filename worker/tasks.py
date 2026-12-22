@@ -1,5 +1,6 @@
 import logging
 import os
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
@@ -7,12 +8,13 @@ from uuid import UUID
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.inspection_storage import upload_path
+from app.core.inspection_storage import defect_preview_path, upload_path
 from app.db.session import database_url
 from app.models.inspections import InspectionResult, InspectionStatus
 from app.repositories.inspections import MAX_ATTEMPTS, claim_inspection, finish_attempt
 from app.services.sorting_policy import SORTING_POLICY_VERSION, decide_sorting
-from ml.inference.classifier import AppleClassifier, InvalidImageError
+from ml.inference.classifier import AppleClassifier, InvalidImageError, read_rgb
+from ml.inference.defect_detector import AppleDefectDetector, CONFIDENCE_THRESHOLD, draw_defects
 from worker.celery_app import INSPECTION_TASK, celery_app
 
 
@@ -32,6 +34,40 @@ def session_factory():
 def classifier():
     checkpoint = Path(os.environ.get("VISIONGUARD_CHECKPOINT", str(DEFAULT_CHECKPOINT)))
     return AppleClassifier(checkpoint, os.environ.get("VISIONGUARD_DEVICE", "auto"))
+
+
+@lru_cache(maxsize=1)
+def defect_detector(device: str) -> AppleDefectDetector | None:
+    checkpoint = os.environ.get("VISIONGUARD_DEFECT_CHECKPOINT")
+    return AppleDefectDetector(Path(checkpoint), device) if checkpoint else None
+
+
+def detect_surface(path: Path, inspection_id: UUID, attempt: int, device: str) -> dict | None:
+    detector = defect_detector(device)
+    if detector is None:
+        return None
+
+    preview_attempt = None
+    with read_rgb(path) as image:
+        defects = detector.predict(image)
+        if defects:
+            destination = defect_preview_path(inspection_id, attempt)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with draw_defects(image, defects) as preview:
+                target = destination.open("xb")
+                try:
+                    with target:
+                        preview.save(target, format="JPEG", quality=90)
+                except OSError:
+                    cleanup_upload(destination)
+                    raise
+            preview_attempt = attempt
+    return {
+        "checkpoint_sha256": detector.checkpoint_sha256,
+        "confidence_threshold": CONFIDENCE_THRESHOLD,
+        "defects": [asdict(defect) for defect in defects],
+        "preview_attempt": preview_attempt,
+    }
 
 
 def cleanup_upload(path: Path):
@@ -55,12 +91,14 @@ def run_inspection(task, job_id: str):
         return
 
     prediction = None
+    detection = None
     error_code = None
     status = InspectionStatus.SUCCEEDED
     try:
         model = classifier()
         with path.open("rb") as image:
             prediction = model.predict(image)
+        detection = detect_surface(path, inspection_id, attempt, model.device.type)
     except InvalidImageError:
         status, error_code = InspectionStatus.FAILED, "invalid_image"
     except FileNotFoundError:
@@ -75,7 +113,7 @@ def run_inspection(task, job_id: str):
 
     with session_factory().begin() as session:
         accepted = finish_attempt(session, inspection_id, attempt, status, error_code)
-        if accepted and prediction is not None:
+        if accepted and status == InspectionStatus.SUCCEEDED:
             session.add(InspectionResult(
                 inspection_id=inspection_id,
                 label=prediction.label,
@@ -85,8 +123,11 @@ def run_inspection(task, job_id: str):
                 inference_ms=prediction.inference_ms,
                 sorting_decision=decide_sorting(prediction.label, prediction.confidence),
                 sorting_policy_version=SORTING_POLICY_VERSION,
+                defect_detection=detection,
             ))
     if not accepted:
+        if detection and detection["preview_attempt"] is not None:
+            cleanup_upload(defect_preview_path(inspection_id, attempt))
         return
     if status == InspectionStatus.PENDING:
         raise task.retry(countdown=2 ** attempt)

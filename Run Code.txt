@@ -38,6 +38,19 @@ $env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://postgres@127.0.0.1:55440/p
 $env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6380/0'
 $env:VISIONGUARD_DEVICE = 'cpu'
 
+# 학습 가중치가 있으면 표면 결함 탐지를 켭니다.
+# 별도 학습 의존성 폴더가 없으면 아래 명령으로 한 번 설치합니다.
+# .\.venv\Scripts\python.exe -m pip install -r requirements-detection.txt
+$defectCheckpoint = 'artifacts/detection-experiment/ssda-yolov8n-baseline/train/weights/best.pt'
+if (Test-Path $defectCheckpoint -PathType Leaf) {
+    if (Test-Path 'artifacts/detection-experiment/dependencies' -PathType Container) {
+        $env:PYTHONPATH = (Resolve-Path 'artifacts/detection-experiment/dependencies').Path
+    }
+    $env:VISIONGUARD_DEFECT_CHECKPOINT = (Resolve-Path $defectCheckpoint).Path
+    $env:YOLO_CONFIG_DIR = (New-Item -ItemType Directory -Force 'artifacts/detection-experiment/runtime-config').FullName
+    $env:YOLO_OFFLINE = 'true'
+}
+
 .\.venv\Scripts\python.exe -m celery -A worker.celery_app:celery_app worker --pool=solo --loglevel=INFO
 
 ==========================================================================================

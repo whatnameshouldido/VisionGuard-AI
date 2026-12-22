@@ -67,6 +67,13 @@ def inspection_status(kind: str, inspection_id: UUID) -> dict:
     return request_json("GET", f"{kind}/{inspection_id}")
 
 
+def inspection_defect_preview(inspection_id: str) -> bytes:
+    response = request_api("GET", f"inspections/{inspection_id}/defect-preview")
+    if not response.headers.get("Content-Type", "").startswith("image/jpeg"):
+        raise InspectionAPIError("결함 미리보기 이미지를 읽을 수 없습니다.")
+    return response.content
+
+
 def inspection_history(
     limit: int, offset: int, status: str | None, filename: str, review_pending: bool = False
 ) -> list[dict]:

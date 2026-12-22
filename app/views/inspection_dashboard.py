@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from app.views.inspection_api import (
-    InspectionAPIError, download_inspections, inspection_history, inspection_reviews,
+    InspectionAPIError, download_inspections, inspection_defect_preview, inspection_history, inspection_reviews,
     inspection_status, inspection_summary, submit_images, submit_review,
 )
 
@@ -23,6 +23,7 @@ STATUS_LABELS = {
     "FAILED": "검사 실패",
 }
 LABELS = {"FreshApple": "정상", "RottenApple": "부패 의심"}
+DEFECT_LABELS = {"scratch": "긁힘", "pest_damage": "해충 피해"}
 SORTING_LABELS = {
     "PASS_CANDIDATE": "통과 후보",
     "REVIEW_REQUIRED": "재검토",
@@ -118,6 +119,36 @@ def show_results(payload: dict, kind: str):
 
 def format_created_at(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def show_defects(job: dict):
+    st.subheader("표면 결함 탐지")
+    detection = job.get("defect_detection")
+    if detection is None:
+        st.info("결함 탐지를 실행하지 않은 검사입니다.")
+        return
+
+    st.caption(f"YOLOv8n · 탐지 점수 기준 {detection['confidence_threshold']:.0%}")
+    defects = detection["defects"]
+    if not defects:
+        st.info("기준 점수 이상으로 탐지된 결함이 없습니다.")
+        return
+
+    if detection["preview_available"]:
+        try:
+            preview = inspection_defect_preview(job["id"])
+        except InspectionAPIError:
+            st.warning("결함 위치 이미지를 불러오지 못했습니다.")
+        else:
+            st.image(preview, caption="파란색 상자 · 긁힘 / 주황색 상자 · 해충 피해", width="content")
+    st.dataframe([
+        {
+            "상자 번호": number,
+            "결함 유형": DEFECT_LABELS[defect["label"]],
+            "탐지 점수": f"{defect['confidence']:.1%}",
+        }
+        for number, defect in enumerate(defects, start=1)
+    ], hide_index=True, width="stretch")
 
 
 def open_history_inspection(inspection_id: str):
@@ -362,24 +393,26 @@ def show_inspection(reference: str):
         if st.session_state.snapshot is not None:
             snapshot = st.session_state.snapshot
             show_results(snapshot, kind)
-            if kind == "inspections" and snapshot.get("sorting_decision") == "REVIEW_REQUIRED":
-                show_review(str(inspection_id))
+            if kind == "inspections" and snapshot["status"] == "SUCCEEDED":
+                show_defects(snapshot)
+                if snapshot.get("sorting_decision") == "REVIEW_REQUIRED":
+                    show_review(str(inspection_id))
         elif st.session_state.stop_polling and not refresh:
             st.warning("해당 검사 ID를 찾을 수 없습니다.")
 
     poll()
     if kind == "inspection-batches" and st.session_state.snapshot and st.session_state.stop_polling:
-        reviewable = {
+        details = {
             job["id"]: f"{job['image_filename']} · {job['id'][:8]}"
             for job in st.session_state.snapshot["jobs"]
-            if job.get("sorting_decision") == "REVIEW_REQUIRED"
+            if job.get("defect_detection") is not None or job.get("sorting_decision") == "REVIEW_REQUIRED"
         }
-        if reviewable:
+        if details:
             selected = st.selectbox(
-                "재검토할 검사", list(reviewable), index=None, format_func=reviewable.__getitem__
+                "상세 결과를 볼 파일", list(details), index=None, format_func=details.__getitem__
             )
             if selected:
-                st.button("재검토 열기", on_click=open_history_inspection, args=(selected,))
+                st.button("파일 상세 열기", on_click=open_history_inspection, args=(selected,))
 
 
 st.set_page_config(page_title="VisionGuard AI · 사과 검사", layout="wide")

@@ -13,6 +13,10 @@ def upload_path(inspection_id: UUID) -> Path:
     return directory / f"{inspection_id}.image"
 
 
+def defect_preview_path(inspection_id: UUID, attempt: int) -> Path:
+    return upload_path(inspection_id).parent / "defect_previews" / f"{inspection_id}-{attempt}.jpg"
+
+
 def store_upload(inspection_id: UUID, source: BinaryIO) -> None:
     path = upload_path(inspection_id)
     path.parent.mkdir(parents=True, exist_ok=True)

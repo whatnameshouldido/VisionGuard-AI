@@ -5,8 +5,10 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from app.core.inspection_storage import defect_preview_path
 from app.models.inspections import (
     InspectionBatch, InspectionJob, InspectionResult, InspectionReview, InspectionStatus,
 )
@@ -14,7 +16,7 @@ from app.repositories.inspections import (
     get_batch_inspections, get_inspection, inspection_review_query, list_inspections,
 )
 from app.schemas.inspections import (
-    BatchAccepted, BatchResponse, BatchStatus, InspectionAccepted, InspectionResponse,
+    BatchAccepted, BatchResponse, BatchStatus, DefectDetection, InspectionAccepted, InspectionResponse,
     ReviewResponse, ReviewSubmission,
 )
 from app.services.inspection_submission import submit_inspections
@@ -59,6 +61,14 @@ def inspection_response(job: InspectionJob, result: InspectionResult | None) -> 
         }
         if result is not None else {}
     )
+    if result is not None and result.defect_detection is not None:
+        detection = result.defect_detection
+        fields["defect_detection"] = DefectDetection(
+            checkpoint_sha256=detection["checkpoint_sha256"],
+            confidence_threshold=detection["confidence_threshold"],
+            defects=detection["defects"],
+            preview_available=detection["preview_attempt"] is not None,
+        )
     return InspectionResponse(
         **inspection_accepted(job).model_dump(), attempts=job.attempts,
         error_code=job.error_code, **fields,
@@ -188,6 +198,20 @@ def read_inspection(inspection_id: UUID, session: DatabaseSession) -> Inspection
     if record is None:
         raise HTTPException(status_code=404, detail="Inspection not found.")
     return inspection_response(*record)
+
+
+@router.get("/inspections/{inspection_id}/defect-preview", response_class=FileResponse)
+def read_defect_preview(inspection_id: UUID, session: DatabaseSession) -> FileResponse:
+    record = get_inspection(session, inspection_id)
+    if record is None or record[1] is None or record[1].defect_detection is None:
+        raise HTTPException(status_code=404, detail="결함 미리보기가 없습니다.")
+    attempt = record[1].defect_detection["preview_attempt"]
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="결함 미리보기가 없습니다.")
+    path = defect_preview_path(inspection_id, attempt)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="결함 미리보기 파일을 찾을 수 없습니다.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private"})
 
 
 def require_reviewable_inspection(session: Session, inspection_id: UUID, *, lock: bool = False) -> None:

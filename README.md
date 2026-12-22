@@ -12,6 +12,7 @@
 | --- | --- |
 | 단일·일괄 검사 | JPEG·PNG 사진을 최대 10장, 파일당 10 MiB까지 접수합니다. |
 | 진행률 및 결과 조회 | 대기·실행·성공·실패 건수와 파일별 예측, 모델 점수, 실패 사유를 확인합니다. |
+| 표면 결함 탐지 | 개별 검사 결과에서 긁힘과 해충 피해 위치를 번호가 붙은 상자로 확인합니다. |
 | 자동 선별 | 정상·부패 의심 예측과 점수에 따라 통과 후보, 재검토, 제외 후보를 표시합니다. |
 | 담당자 재검토 | 재검토 대상에 통과·제외 판정을 기록하고 담당자, 사유, 변경 이력을 확인합니다. |
 | 이력 검색 | 파일명과 상태를 조합해 검사 이력을 검색하고 이전 결과를 다시 엽니다. |
@@ -190,6 +191,22 @@ $env:VISIONGUARD_API_URL = 'http://127.0.0.1:8000'
 
 </details>
 
+### 표면 결함 탐지 켜기
+
+[YOLOv8n 기준 실험](docs/apple-defect-baseline.md)에서 생성한 가중치가 필요합니다. 작업자의 가상환경에 `python -m pip install -r requirements-detection.txt`로 탐지 의존성을 설치하고, 작업자 시작 전에 아래 환경 변수를 설정합니다. 기본 검사만 사용할 때는 이 환경 변수를 생략합니다.
+
+```bash
+export VISIONGUARD_DEFECT_CHECKPOINT="$PWD/artifacts/detection-experiment/ssda-yolov8n-baseline/train/weights/best.pt"
+```
+
+```powershell
+$env:VISIONGUARD_DEFECT_CHECKPOINT = (Resolve-Path 'artifacts/detection-experiment/ssda-yolov8n-baseline/train/weights/best.pt').Path
+```
+
+기존 환경에서는 2단계의 마이그레이션을 실행하고 API, 작업자, Streamlit을 다시 시작합니다. 새로 사진을 검사한 뒤 상세 화면의 **표면 결함 탐지**에서 파란색 긁힘 상자와 주황색 해충 피해 상자를 확인합니다. 일괄 검사에서는 파일을 선택해 상세 결과를 엽니다.
+
+탐지 점수 기준은 25%이며 자동 선별에는 기존 정상·부패 분류 점수를 사용합니다. 작업자가 처리한 원본 임시 파일은 정리하고, 결함이 발견된 경우 번호가 붙은 JPEG를 공유 업로드 저장소의 `defect_previews/`에 보관합니다. 이 폴더를 유지하면 이력에서도 같은 상자를 볼 수 있습니다.
+
 ## 모델 학습
 
 1. 사과 원본 사진을 `data/raw/apple_dataset/Original Image/FreshApple/`과 `data/raw/apple_dataset/Original Image/RottenApple/`에 넣습니다. 모델 비교에는 각 클래스 200장, 총 400장의 원본을 사용했습니다.
@@ -217,6 +234,7 @@ python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/train
 | `POST /api/v1/inspections` | `image` 필드로 사진 한 장 접수 |
 | `POST /api/v1/inspection-batches` | `images` 필드를 반복해 여러 사진 접수 |
 | `GET /api/v1/inspections/{id}` | 개별 검사 상태와 결과 조회 |
+| `GET /api/v1/inspections/{id}/defect-preview` | 결함 상자가 표시된 JPEG 조회 |
 | `GET /api/v1/inspection-batches/{id}` | 배치 진행률과 파일별 결과 조회 |
 | `GET /api/v1/inspections` | 최신순 이력 조회, `status`·`filename`으로 검색, `limit`·`offset`으로 페이지 이동 |
 | `GET /api/v1/inspections/{id}/reviews` | 담당자 재검토 이력을 최신 수정부터 조회 |
@@ -259,4 +277,4 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 이력 조회, 담당자 재검토, 통계와 CSV 내보내기를 실행할 수 있습니다. 향후 일정은 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
 
-표면 결함 위치 탐지의 [데이터 준비](docs/apple-defect-dataset.md)와 [YOLOv8n 기준 실험](docs/apple-defect-baseline.md)을 정리했습니다. 기준 실험은 SSDA 검증 142장에서 mAP50 66.53%, mAP50–95 32.29%를 기록했습니다.
+표면 결함 탐지를 켜면 Streamlit 검사 상세에서 긁힘과 해충 피해 위치를 그린 이미지를 확인할 수 있습니다. [데이터 준비](docs/apple-defect-dataset.md)와 [YOLOv8n 기준 실험](docs/apple-defect-baseline.md)을 참고하세요. 기준 실험은 SSDA 검증 142장에서 mAP50 66.53%, mAP50–95 32.29%를 기록했습니다.

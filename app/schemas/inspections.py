@@ -17,6 +17,19 @@ class InspectionAccepted(BaseModel):
     status: InspectionStatus
 
 
+class DetectedDefect(BaseModel):
+    label: Literal["scratch", "pest_damage"]
+    confidence: float
+    box: tuple[float, float, float, float] = Field(description="0~1로 정규화한 x1, y1, x2, y2 좌표")
+
+
+class DefectDetection(BaseModel):
+    checkpoint_sha256: str
+    confidence_threshold: float
+    defects: list[DetectedDefect]
+    preview_available: bool
+
+
 class InspectionResponse(InspectionAccepted):
     attempts: int
     error_code: str | None
@@ -27,6 +40,7 @@ class InspectionResponse(InspectionAccepted):
     inference_ms: float | None = None
     sorting_decision: SortingDecision | None = None
     sorting_policy_version: str | None = None
+    defect_detection: DefectDetection | None = None
 
 
 class BatchStatus(StrEnum):
