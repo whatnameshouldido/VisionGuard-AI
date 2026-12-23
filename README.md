@@ -227,6 +227,27 @@ python -m ml.evaluation.evaluate_classifier artifacts/training/mobilenet_v3_smal
 python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/training/mobilenet_v3_small_baseline/best.pt'
 ```
 
+### MLflow 학습 이력
+
+학습용 가상환경에 `requirements-tracking.txt`를 설치하고 학습 명령 끝에 `--mlflow`를 붙이면 한 번의 학습이 MLflow 실행 한 건으로 저장됩니다. 기본 저장 위치는 `artifacts/mlflow.db`이며, 터미널에 출력된 실행 ID로 기록을 찾을 수 있습니다. [MLflow 로컬 데이터베이스 안내](https://mlflow.org/docs/latest/ml/tracking/tutorials/local-database/)
+
+| 실험 | 설정 | 지표 | 결과 파일 |
+| --- | --- | --- | --- |
+| `visionguard-classifier` | 모델, 초기 가중치, 학습률, 배치 크기, 시드, 장치, 학습·검증 CSV 해시와 이미지 수 | 에포크별 손실·정확도·Macro F1, 최적 에포크와 검증 Macro F1 | `best.pt`, `metrics.json` |
+| `visionguard-detector` | 초기 가중치, 입력 크기, 배치 크기, 시드, 장치, 데이터 YAML 해시 | 에포크별 손실·정밀도·재현율·mAP, 최적 가중치의 전체·클래스별 검증 지표 | `best.pt`, `results.csv`, `validation_metrics.json` |
+
+두 실험 모두 `checkpoint_sha256` 태그에 선택된 가중치의 전체 해시를 기록합니다. 이 값은 검사 상세의 가중치 버전과 비교할 수 있습니다. 분류 모델의 테스트 분할 평가는 기존 평가 명령에서 별도로 실행합니다.
+
+저장소 루트에서 아래 PowerShell 명령을 실행합니다. 기존 학습 결과가 있는 디렉토리를 사용한다면 `--output-dir`에 새 경로를 지정하세요. 탐지 모델은 [YOLOv8n 학습 명령](docs/apple-defect-baseline.md) 끝에 `--mlflow`를 붙이면 동일하게 기록됩니다.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-tracking.txt
+.\.venv\Scripts\python.exe -m ml.training.train_classifier --epochs 1 --device cpu --no-pretrained --mlflow
+.\.venv\Scripts\python.exe -m mlflow server --host 127.0.0.1 --port 5000 --backend-store-uri sqlite:///artifacts/mlflow.db
+```
+
+[MLflow 화면](http://127.0.0.1:5000/)에서 실험과 실행을 열고 **Parameters**에서 설정을, **Metrics**에서 지표와 에포크별 추이를, **Artifacts**에서 가중치와 보고서를 확인합니다. `--mlflow` 옵션을 생략하면 기존 방식대로 출력 디렉토리에 학습 결과를 저장합니다.
+
 ## 검사 API
 
 | 요청 | 기능 |
