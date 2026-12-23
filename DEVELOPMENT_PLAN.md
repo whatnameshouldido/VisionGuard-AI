@@ -131,3 +131,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 분류·결함 탐지 학습에 [MLflow 이력 기록](./README.md#mlflow-학습-이력)을 연결했다. 학습 설정, 에포크별 지표, 선택된 체크포인트와 보고서를 실험별로 남기며, 체크포인트 SHA-256으로 검사에 쓰인 버전을 확인할 수 있다.
 
 [MobileNetV3-Small의 PyTorch와 ONNX Runtime 실행 비교](./docs/apple-classifier-onnx-comparison.md)를 완료했다. 테스트 60장의 판정이 모두 일치했고, CPU 1스레드 단일 이미지 추론 지연 중앙값은 PyTorch 11.16 ms, ONNX Runtime 3.45 ms였다.
+
+검사 작업자의 기본 사과 분류를 CPU ONNX Runtime으로 전환했다. ONNX 가중치 변환 명령을 추가하고 검사 결과에 실행 런타임과 사용한 모델 파일의 해시를 기록한다. PyTorch 분류 작업자는 환경 변수로 선택할 수 있다.

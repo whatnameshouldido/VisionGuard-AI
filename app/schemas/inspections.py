@@ -46,6 +46,7 @@ class InspectionResponse(InspectionAccepted):
     scores: dict[str, float] | None = None
     architecture: str | None = None
     classifier_checkpoint_sha256: str | None = None
+    classifier_backend: Literal["onnx_runtime", "pytorch"] | None = None
     inference_ms: float | None = None
     sorting_decision: SortingDecision | None = None
     sorting_policy_version: str | None = None

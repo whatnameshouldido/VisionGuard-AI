@@ -37,15 +37,27 @@ cd D:\Github\VisionGuard-AI
 $env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://postgres@127.0.0.1:55440/postgres'
 $env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6380/0'
 $env:VISIONGUARD_DEVICE = 'cpu'
+$env:VISIONGUARD_CLASSIFIER_BACKEND = 'onnx_runtime'
+
+# 가상환경에 ONNX가 없다면 아래 명령으로 한 번 설치합니다.
+# .\.venv\Scripts\python.exe -m pip install -r requirements-onnx.txt
+# 표면 결함 탐지 의존성이 없다면 아래 명령으로 한 번 설치합니다.
+# .\.venv\Scripts\python.exe -m pip install -r requirements-detection.txt
+$dependencyPaths = @('artifacts/onnx-dependencies', 'artifacts/onnx-support', 'artifacts/detection-experiment/dependencies') |
+    Where-Object { Test-Path $_ -PathType Container } |
+    ForEach-Object { (Resolve-Path $_).Path }
+$env:PYTHONPATH = (@($dependencyPaths) + $env:PYTHONPATH | Where-Object { $_ }) -join [IO.Path]::PathSeparator
+
+$classifierOnnx = 'artifacts/models/apple-classifier.onnx'
+if (-not (Test-Path $classifierOnnx -PathType Leaf)) {
+    .\.venv\Scripts\python.exe -m ml.inference.export_classifier artifacts/training/mobilenet_v3_small_baseline/best.pt $classifierOnnx
+    if ($LASTEXITCODE -ne 0) { throw '분류 ONNX 가중치를 생성하지 못했습니다.' }
+}
+$env:VISIONGUARD_ONNX_CHECKPOINT = (Resolve-Path $classifierOnnx).Path
 
 # 학습 가중치가 있으면 표면 결함 탐지를 켭니다.
-# 별도 학습 의존성 폴더가 없으면 아래 명령으로 한 번 설치합니다.
-# .\.venv\Scripts\python.exe -m pip install -r requirements-detection.txt
 $defectCheckpoint = 'artifacts/detection-experiment/ssda-yolov8n-baseline/train/weights/best.pt'
 if (Test-Path $defectCheckpoint -PathType Leaf) {
-    if (Test-Path 'artifacts/detection-experiment/dependencies' -PathType Container) {
-        $env:PYTHONPATH = (Resolve-Path 'artifacts/detection-experiment/dependencies').Path
-    }
     $env:VISIONGUARD_DEFECT_CHECKPOINT = (Resolve-Path $defectCheckpoint).Path
     $env:YOLO_CONFIG_DIR = (New-Item -ItemType Directory -Force 'artifacts/detection-experiment/runtime-config').FullName
     $env:YOLO_OFFLINE = 'true'

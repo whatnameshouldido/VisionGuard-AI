@@ -13,8 +13,9 @@ from app.db.session import database_url
 from app.models.inspections import InspectionResult, InspectionStatus
 from app.repositories.inspections import MAX_ATTEMPTS, claim_inspection, finish_attempt
 from app.services.sorting_policy import SORTING_POLICY_VERSION, decide_sorting
-from ml.inference.classifier import AppleClassifier, InvalidImageError, read_rgb
+from ml.inference.classifier import AppleClassifier, InvalidImageError, read_rgb, resolve_device
 from ml.inference.defect_detector import AppleDefectDetector, CONFIDENCE_THRESHOLD, draw_defects
+from ml.inference.onnx_classifier import OnnxAppleClassifier
 from worker.celery_app import INSPECTION_TASK, celery_app
 
 
@@ -23,6 +24,7 @@ DEFAULT_CHECKPOINT = (
     Path(__file__).resolve().parents[1]
     / "artifacts/training/mobilenet_v3_small_baseline/best.pt"
 )
+DEFAULT_ONNX = Path(__file__).resolve().parents[1] / "artifacts/models/apple-classifier.onnx"
 
 
 @lru_cache(maxsize=1)
@@ -32,6 +34,11 @@ def session_factory():
 
 @lru_cache(maxsize=1)
 def classifier():
+    backend = os.environ.get("VISIONGUARD_CLASSIFIER_BACKEND", "onnx_runtime")
+    if backend == "onnx_runtime":
+        return OnnxAppleClassifier(Path(os.environ.get("VISIONGUARD_ONNX_CHECKPOINT", str(DEFAULT_ONNX))))
+    if backend != "pytorch":
+        raise ValueError("VISIONGUARD_CLASSIFIER_BACKEND must be onnx_runtime or pytorch.")
     checkpoint = Path(os.environ.get("VISIONGUARD_CHECKPOINT", str(DEFAULT_CHECKPOINT)))
     return AppleClassifier(checkpoint, os.environ.get("VISIONGUARD_DEVICE", "auto"))
 
@@ -98,7 +105,9 @@ def run_inspection(task, job_id: str):
         model = classifier()
         with path.open("rb") as image:
             prediction = model.predict(image)
-        detection = detect_surface(path, inspection_id, attempt, model.device.type)
+        if os.environ.get("VISIONGUARD_DEFECT_CHECKPOINT"):
+            device = resolve_device(os.environ.get("VISIONGUARD_DEVICE", "auto"))
+            detection = detect_surface(path, inspection_id, attempt, device.type)
     except InvalidImageError:
         status, error_code = InspectionStatus.FAILED, "invalid_image"
     except FileNotFoundError:
@@ -121,6 +130,7 @@ def run_inspection(task, job_id: str):
                 scores=prediction.scores,
                 architecture=prediction.architecture,
                 classifier_checkpoint_sha256=model.checkpoint_sha256,
+                classifier_backend=model.backend,
                 inference_ms=prediction.inference_ms,
                 sorting_decision=decide_sorting(prediction.label, prediction.confidence),
                 sorting_policy_version=SORTING_POLICY_VERSION,

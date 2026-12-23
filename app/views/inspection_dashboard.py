@@ -23,6 +23,7 @@ STATUS_LABELS = {
     "FAILED": "검사 실패",
 }
 LABELS = {"FreshApple": "정상", "RottenApple": "부패 의심"}
+CLASSIFIER_BACKENDS = {"onnx_runtime": "ONNX Runtime", "pytorch": "PyTorch"}
 DEFECT_LABELS = {"scratch": "긁힘", "pest_damage": "해충 피해"}
 SORTING_LABELS = {
     "PASS_CANDIDATE": "통과 후보",
@@ -111,8 +112,10 @@ def show_results(payload: dict, kind: str):
     if kind == "inspections":
         st.caption(f"접수 시각 · {format_created_at(payload['created_at'])} KST")
         if payload.get("architecture"):
+            backend = CLASSIFIER_BACKENDS.get(payload.get("classifier_backend"))
+            runtime = f" ({backend})" if backend else ""
             st.caption(
-                f"모델 · {payload['architecture']} / 추론 {payload['inference_ms']:.1f} ms / "
+                f"모델 · {payload['architecture']}{runtime} / 추론 {payload['inference_ms']:.1f} ms / "
                 f"{payload['attempts']}회 시도"
             )
             show_checkpoint("분류 가중치", payload.get("classifier_checkpoint_sha256"))

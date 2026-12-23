@@ -128,6 +128,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install pillow pandas scikit-learn -r requirements-api.txt -r requirements-ui.txt
+python -m pip install -r requirements-onnx.txt
 ```
 
 ### 2. 데이터베이스 갱신과 API 시작
@@ -144,14 +145,16 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ### 3. 검사 작업자 시작
 
-별도 터미널을 저장소 루트에서 열고 같은 가상환경을 활성화합니다. 2단계의 환경 변수 세 개를 같은 값으로 설정하고 작업자를 실행합니다. 체크포인트 경로가 다르면 `VISIONGUARD_CHECKPOINT`를 수정합니다.
+별도 터미널을 저장소 루트에서 열고 같은 가상환경을 활성화합니다. 2단계의 환경 변수 세 개를 같은 값으로 설정합니다. 처음 실행할 때 아래 변환 명령으로 분류 ONNX 가중치를 만든 뒤 작업자를 실행합니다.
 
 ```bash
 source .venv/bin/activate
-export VISIONGUARD_CHECKPOINT="$PWD/artifacts/training/mobilenet_v3_small_baseline/best.pt"
+python -m ml.inference.export_classifier artifacts/training/mobilenet_v3_small_baseline/best.pt artifacts/models/apple-classifier.onnx
 export VISIONGUARD_DEVICE=cpu
 python -m celery -A worker.celery_app:celery_app worker --concurrency=1 --loglevel=INFO
 ```
+
+분류 작업자는 기본적으로 CPU ONNX Runtime을 사용합니다. 변환한 파일이 다른 위치에 있다면 `VISIONGUARD_ONNX_CHECKPOINT`를 지정하세요. 기존 PyTorch 가중치로 실행하려면 `VISIONGUARD_CLASSIFIER_BACKEND=pytorch`를 설정하고 필요하면 `VISIONGUARD_CHECKPOINT`를 지정합니다.
 
 ### 4. Streamlit 화면 시작
 
@@ -179,6 +182,8 @@ $env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
 $env:VISIONGUARD_DATABASE_URL = 'postgresql+psycopg://user:password@127.0.0.1:5432/visionguard'
 $env:VISIONGUARD_REDIS_URL = 'redis://127.0.0.1:6379/0'
 $env:VISIONGUARD_DEVICE = 'cpu'
+# 최초 실행 시 한 번 변환합니다.
+.\.venv\Scripts\python.exe -m ml.inference.export_classifier artifacts/training/mobilenet_v3_small_baseline/best.pt artifacts/models/apple-classifier.onnx
 .\.venv\Scripts\python.exe -m celery -A worker.celery_app:celery_app worker --pool=solo --concurrency=1 --loglevel=INFO
 ```
 
@@ -279,7 +284,7 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 가중치 파일의 SHA-256을 버전 식별자로 사용합니다. 검사 상세에서 분류·탐지 가중치의 식별자를 펼쳐 볼 수 있고, 모델 목록 API는 기록된 버전을 최근 사용한 검사의 접수 시각순으로 보여줍니다. `limit`과 `offset`으로 목록을 나눠 조회할 수 있습니다.
 
-새 분류 가중치를 쓰려면 작업자의 `VISIONGUARD_CHECKPOINT`를 변경하고 재시작합니다. 이전 검사에는 당시 기록된 해시가 남습니다. 분류 버전을 기록하기 전에 처리한 검사는 화면에 **분류 가중치 버전 기록 없음**으로 표시됩니다. 탐지 버전은 기존 검사에 저장된 해시도 사용 실적에 포함하며, 결함 0건도 탐지를 실행했다면 1건으로 집계합니다.
+새 ONNX 가중치를 쓰려면 작업자의 `VISIONGUARD_ONNX_CHECKPOINT`를 변경하고 재시작합니다. 새 검사 상세에는 실제 분류 런타임과 모델 파일의 해시가 표시됩니다. 변환한 ONNX 파일에는 변환에 사용한 PyTorch 체크포인트의 해시도 메타데이터로 저장됩니다. 이전 검사에는 당시 기록된 해시가 남으며, 분류 버전을 기록하기 전에 처리한 검사는 **분류 가중치 버전 기록 없음**으로 표시합니다. 탐지는 결함 0건도 실행했다면 1건으로 집계합니다.
 
 ### 자동 선별 정책
 

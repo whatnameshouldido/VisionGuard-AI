@@ -12,22 +12,10 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 
 from ml.datasets.dataloader import build_dataloader
 from ml.datasets.dataset_splitter import OUTPUT_DIR
+from ml.inference.export_classifier import OPSET, export_onnx
+from ml.inference.onnx_classifier import INPUT, OUTPUT
 from ml.training.classifier import load_classifier
 from ml.training.tracking import sha256
-
-
-INPUT = "image"
-OUTPUT = "logits"
-OPSET = 17
-
-
-def export_onnx(model, example, destination: Path):
-    torch.onnx.export(
-        model, (example,), str(destination),
-        input_names=[INPUT], output_names=[OUTPUT],
-        opset_version=OPSET, dynamo=False,
-    )
-    onnx.checker.check_model(str(destination))
 
 
 def classification_metrics(targets, predictions, label_map):
@@ -80,7 +68,7 @@ def compare(checkpoint: Path, destination: Path, warmup: int, iterations: int):
     data = list(build_dataloader("test", 1, 0, False))
     images = [image for image, _ in data]
     targets = [target.item() for _, target in data]
-    export_onnx(model, images[0], destination)
+    export_onnx(model, metadata, checkpoint, destination)
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1

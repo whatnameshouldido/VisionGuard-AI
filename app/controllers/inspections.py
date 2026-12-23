@@ -56,6 +56,7 @@ def inspection_response(job: InspectionJob, result: InspectionResult | None) -> 
             "scores": result.scores,
             "architecture": result.architecture,
             "classifier_checkpoint_sha256": result.classifier_checkpoint_sha256,
+            "classifier_backend": result.classifier_backend,
             "inference_ms": result.inference_ms,
             "sorting_decision": result.sorting_decision,
             "sorting_policy_version": result.sorting_policy_version,
