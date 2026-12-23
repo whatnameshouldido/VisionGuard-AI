@@ -133,3 +133,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 [MobileNetV3-Small의 PyTorch와 ONNX Runtime 실행 비교](./docs/apple-classifier-onnx-comparison.md)를 완료했다. 테스트 60장의 판정이 모두 일치했고, CPU 1스레드 단일 이미지 추론 지연 중앙값은 PyTorch 11.16 ms, ONNX Runtime 3.45 ms였다.
 
 검사 작업자의 기본 사과 분류를 CPU ONNX Runtime으로 전환했다. ONNX 가중치 변환 명령을 추가하고 검사 결과에 실행 런타임과 사용한 모델 파일의 해시를 기록한다. PyTorch 분류 작업자는 환경 변수로 선택할 수 있다.
+
+11주차 첫 작업으로 [검사 통합 테스트](./tests/test_inspection_integration.py)를 추가했다. Streamlit 파일 접수부터 FastAPI, Redis/Celery, ONNX 분류·YOLO 탐지, PostgreSQL 저장, 이력 상세 재조회까지 연결한다. 잘못된 입력 다섯 유형을 확인하고 거절된 요청이 검사 기록이나 업로드 파일을 남기지 않는지 검증한다.

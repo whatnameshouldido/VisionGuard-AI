@@ -310,6 +310,20 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 
 **통계**에서는 선택한 기간을, **이력**에서는 현재 적용한 파일명·상태·재검토 대기 조건을 사용합니다. **CSV 준비**를 누른 뒤 **CSV 내려받기**로 조건에 맞는 전체 기록을 저장합니다. 현재 페이지의 표시 건수와 관계없이 기록을 내보내며, 검사마다 모델 예측, 자동 선별 결과, 최신 담당자 판정과 사유를 한 행에 담습니다. 한국 표준시 시각과 UTF-8 BOM을 사용합니다.
 
+## 검사 통합 테스트
+
+테스트용 PostgreSQL과 Redis를 실행한 뒤 저장소 루트에서 아래 명령을 실행합니다. PostgreSQL 계정에는 임시 데이터베이스를 만들 권한이 필요합니다. 스위트는 실행마다 별도 데이터베이스, Redis 큐와 업로드 폴더를 사용합니다.
+
+```powershell
+$env:VISIONGUARD_TEST_POSTGRES = 'postgresql+psycopg://postgres@127.0.0.1:55439/postgres'
+$env:VISIONGUARD_TEST_REDIS = 'redis://127.0.0.1:16389/0'
+.\.venv\Scripts\python.exe -m unittest -v tests.test_inspection_integration
+```
+
+주소와 포트는 실행 중인 테스트 인스턴스에 맞춥니다. 실행에는 ONNX 및 탐지 의존성, 분류 ONNX 가중치, YOLOv8n 가중치와 SSDA 검증 사진이 필요합니다. 기본 경로가 다르면 `VISIONGUARD_TEST_ONNX`, `VISIONGUARD_TEST_DETECTOR`, `VISIONGUARD_TEST_SAMPLES`로 각각 파일 또는 사진 디렉터리를 지정합니다.
+
+Streamlit의 업로드와 이력 위젯을 조작해 두 사진의 분류·결함 결과가 PostgreSQL에 저장되고, 상세 화면에서 결함 상자 이미지와 함께 다시 조회되는지 확인합니다. 손상 이미지, 확장자를 바꾼 GIF, 빈 파일, 10 MiB 초과 파일, 잘못된 파일이 섞인 일괄 업로드에서는 안내와 API 상태를 검증하고 검사 기록과 저장소에 변경이 없는지 검사합니다.
+
 ## 개발 계획
 
 현재 저장소에서 단일·일괄 검사, 비동기 처리, 자동 선별, 이력 조회, 담당자 재검토, 통계와 CSV 내보내기를 실행할 수 있습니다. 향후 일정은 [개발계획](DEVELOPMENT_PLAN.md)에서 확인할 수 있습니다.
