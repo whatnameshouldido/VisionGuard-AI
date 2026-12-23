@@ -248,6 +248,10 @@ python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/train
 
 [MLflow 화면](http://127.0.0.1:5000/)에서 실험과 실행을 열고 **Parameters**에서 설정을, **Metrics**에서 지표와 에포크별 추이를, **Artifacts**에서 가중치와 보고서를 확인합니다. `--mlflow` 옵션을 생략하면 기존 방식대로 출력 디렉토리에 학습 결과를 저장합니다.
 
+### PyTorch와 ONNX Runtime 비교
+
+동일한 MobileNetV3-Small 가중치와 테스트 60장으로 비교했다. 두 런타임의 분류가 모두 일치했으며, 로컬 CPU 1스레드에서 모델 추론 지연 중앙값은 PyTorch 11.16 ms, ONNX Runtime 3.45 ms였다. [측정 조건과 재현 명령](docs/apple-classifier-onnx-comparison.md)
+
 ## 검사 API
 
 | 요청 | 기능 |
