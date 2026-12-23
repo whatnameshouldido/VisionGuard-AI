@@ -30,6 +30,14 @@ class DefectDetection(BaseModel):
     preview_available: bool
 
 
+class UsedModelVersion(BaseModel):
+    kind: Literal["classification", "defect_detection"]
+    checkpoint_sha256: str
+    architecture: str | None
+    inspection_count: int
+    last_inspection_created_at: datetime
+
+
 class InspectionResponse(InspectionAccepted):
     attempts: int
     error_code: str | None
@@ -37,6 +45,7 @@ class InspectionResponse(InspectionAccepted):
     confidence: float | None = None
     scores: dict[str, float] | None = None
     architecture: str | None = None
+    classifier_checkpoint_sha256: str | None = None
     inference_ms: float | None = None
     sorting_decision: SortingDecision | None = None
     sorting_policy_version: str | None = None

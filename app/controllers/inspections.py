@@ -13,11 +13,11 @@ from app.models.inspections import (
     InspectionBatch, InspectionJob, InspectionResult, InspectionReview, InspectionStatus,
 )
 from app.repositories.inspections import (
-    get_batch_inspections, get_inspection, inspection_review_query, list_inspections,
+    get_batch_inspections, get_inspection, inspection_review_query, list_inspections, list_used_model_versions,
 )
 from app.schemas.inspections import (
     BatchAccepted, BatchResponse, BatchStatus, DefectDetection, InspectionAccepted, InspectionResponse,
-    ReviewResponse, ReviewSubmission,
+    ReviewResponse, ReviewSubmission, UsedModelVersion,
 )
 from app.services.inspection_submission import submit_inspections
 from app.services.sorting_policy import SortingDecision
@@ -55,6 +55,7 @@ def inspection_response(job: InspectionJob, result: InspectionResult | None) -> 
             "confidence": result.confidence,
             "scores": result.scores,
             "architecture": result.architecture,
+            "classifier_checkpoint_sha256": result.classifier_checkpoint_sha256,
             "inference_ms": result.inference_ms,
             "sorting_decision": result.sorting_decision,
             "sorting_policy_version": result.sorting_policy_version,
@@ -198,6 +199,15 @@ def read_inspection(inspection_id: UUID, session: DatabaseSession) -> Inspection
     if record is None:
         raise HTTPException(status_code=404, detail="Inspection not found.")
     return inspection_response(*record)
+
+
+@router.get("/models", response_model=list[UsedModelVersion])
+def read_model_versions(
+    session: DatabaseSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[UsedModelVersion]:
+    return [UsedModelVersion.model_validate(row) for row in list_used_model_versions(session, limit, offset)]
 
 
 @router.get("/inspections/{inspection_id}/defect-preview", response_class=FileResponse)

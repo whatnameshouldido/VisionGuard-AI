@@ -1,7 +1,7 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import String, and_, func, literal, or_, select, union_all, update
 from sqlalchemy.orm import Session
 
 from app.models.inspections import (
@@ -67,6 +67,42 @@ def get_inspection(session: Session, inspection_id: UUID, *, lock: bool = False)
     if lock:
         query = query.with_for_update(of=InspectionJob)
     return session.execute(query.where(InspectionJob.id == inspection_id)).one_or_none()
+
+
+def list_used_model_versions(session: Session, limit: int, offset: int):
+    def usage(kind, checkpoint, architecture):
+        group_columns = (checkpoint,) if architecture is None else (checkpoint, architecture)
+        architecture_column = literal(None, type_=String) if architecture is None else architecture
+        return (
+            select(
+                literal(kind).label("kind"),
+                checkpoint.label("checkpoint_sha256"),
+                architecture_column.label("architecture"),
+                func.count().label("inspection_count"),
+                func.max(InspectionJob.created_at).label("last_inspection_created_at"),
+            )
+            .join_from(InspectionResult, InspectionJob, InspectionJob.id == InspectionResult.inspection_id)
+            .where(InspectionJob.status == InspectionStatus.SUCCEEDED, checkpoint.is_not(None))
+            .group_by(*group_columns)
+        )
+
+    classifier = usage(
+        "classification", InspectionResult.classifier_checkpoint_sha256, InspectionResult.architecture,
+    )
+    detector = usage(
+        "defect_detection", InspectionResult.defect_detection["checkpoint_sha256"].as_string(), None,
+    )
+    versions = union_all(classifier, detector).subquery()
+    query = (
+        select(versions)
+        .order_by(
+            versions.c.last_inspection_created_at.desc(), versions.c.kind,
+            versions.c.checkpoint_sha256, versions.c.architecture,
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    return session.execute(query).mappings().all()
 
 
 def list_inspections(

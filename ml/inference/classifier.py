@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from hashlib import file_digest
 from pathlib import Path
 from time import perf_counter
 from typing import BinaryIO
@@ -43,7 +44,10 @@ class AppleClassifier:
             raise ValueError("CUDA was requested but is unavailable.")
 
         self.device = torch.device(device)
-        model, metadata = load_classifier(checkpoint)
+        with checkpoint.open("rb") as source:
+            self.checkpoint_sha256 = file_digest(source, "sha256").hexdigest()
+            source.seek(0)
+            model, metadata = load_classifier(source)
         self.model = model.to(self.device)
         self.architecture = metadata["architecture"]
         self.labels = sorted(metadata["label_map"], key=metadata["label_map"].__getitem__)

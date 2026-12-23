@@ -235,6 +235,7 @@ python -m ml.inference.predict 'path/to/apple.jpg' --checkpoint 'artifacts/train
 | `POST /api/v1/inspection-batches` | `images` 필드를 반복해 여러 사진 접수 |
 | `GET /api/v1/inspections/{id}` | 개별 검사 상태와 결과 조회 |
 | `GET /api/v1/inspections/{id}/defect-preview` | 결함 상자가 표시된 JPEG 조회 |
+| `GET /api/v1/models` | 검사에 사용한 가중치 버전과 검사 수 조회 |
 | `GET /api/v1/inspection-batches/{id}` | 배치 진행률과 파일별 결과 조회 |
 | `GET /api/v1/inspections` | 최신순 이력 조회, `status`·`filename`으로 검색, `limit`·`offset`으로 페이지 이동 |
 | `GET /api/v1/inspections/{id}/reviews` | 담당자 재검토 이력을 최신 수정부터 조회 |
@@ -248,6 +249,12 @@ curl -F 'images=@path/to/first.jpg' -F 'images=@path/to/second.png' http://127.0
 ```
 
 잘못된 이미지가 섞이면 배치 접수 전체를 거절합니다. 접수 후 일부 파일 처리에 실패하면 배치 상태는 `PARTIAL_FAILURE`가 되며 성공한 파일의 결과도 조회할 수 있습니다.
+
+### 검사에 사용한 모델 버전
+
+가중치 파일의 SHA-256을 버전 식별자로 사용합니다. 검사 상세에서 분류·탐지 가중치의 식별자를 펼쳐 볼 수 있고, 모델 목록 API는 기록된 버전을 최근 사용한 검사의 접수 시각순으로 보여줍니다. `limit`과 `offset`으로 목록을 나눠 조회할 수 있습니다.
+
+새 분류 가중치를 쓰려면 작업자의 `VISIONGUARD_CHECKPOINT`를 변경하고 재시작합니다. 이전 검사에는 당시 기록된 해시가 남습니다. 분류 버전을 기록하기 전에 처리한 검사는 화면에 **분류 가중치 버전 기록 없음**으로 표시됩니다. 탐지 버전은 기존 검사에 저장된 해시도 사용 실적에 포함하며, 결함 0건도 탐지를 실행했다면 1건으로 집계합니다.
 
 ### 자동 선별 정책
 

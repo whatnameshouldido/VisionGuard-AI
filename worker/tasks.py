@@ -120,6 +120,7 @@ def run_inspection(task, job_id: str):
                 confidence=prediction.confidence,
                 scores=prediction.scores,
                 architecture=prediction.architecture,
+                classifier_checkpoint_sha256=model.checkpoint_sha256,
                 inference_ms=prediction.inference_ms,
                 sorting_decision=decide_sorting(prediction.label, prediction.confidence),
                 sorting_policy_version=SORTING_POLICY_VERSION,

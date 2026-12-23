@@ -72,6 +72,7 @@ class InspectionResult(Base):
     confidence: Mapped[float]
     scores: Mapped[dict[str, float]] = mapped_column(JSONB)
     architecture: Mapped[str]
+    classifier_checkpoint_sha256: Mapped[str | None] = mapped_column(String(64))
     inference_ms: Mapped[float]
     sorting_decision: Mapped[str | None]
     sorting_policy_version: Mapped[str | None]

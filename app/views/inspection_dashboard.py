@@ -115,10 +115,19 @@ def show_results(payload: dict, kind: str):
                 f"모델 · {payload['architecture']} / 추론 {payload['inference_ms']:.1f} ms / "
                 f"{payload['attempts']}회 시도"
             )
+            show_checkpoint("분류 가중치", payload.get("classifier_checkpoint_sha256"))
 
 
 def format_created_at(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def show_checkpoint(label: str, checkpoint_sha256: str | None):
+    if checkpoint_sha256:
+        with st.expander(f"{label} · {checkpoint_sha256[:12]}"):
+            st.code(checkpoint_sha256, language=None)
+    else:
+        st.caption(f"{label} 버전 기록 없음")
 
 
 def show_defects(job: dict):
@@ -129,6 +138,7 @@ def show_defects(job: dict):
         return
 
     st.caption(f"YOLOv8n · 탐지 점수 기준 {detection['confidence_threshold']:.0%}")
+    show_checkpoint("탐지 가중치", detection["checkpoint_sha256"])
     defects = detection["defects"]
     if not defects:
         st.info("기준 점수 이상으로 탐지된 결함이 없습니다.")
