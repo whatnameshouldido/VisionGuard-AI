@@ -147,6 +147,103 @@ class InspectionIntegrationTest(unittest.TestCase):
                            for table in ("inspection_jobs", "inspection_batches", "inspection_results"))
         return counts, set(self.storage.rglob("*"))
 
+    def submit_with_publish_failure(self):
+        from kombu.exceptions import OperationalError
+
+        path = self.samples / "23945062_20211025_222546_146.jpg"
+        with patch("app.services.inspection_submission.publish_inspection",
+                   side_effect=OperationalError("simulated broker outage")), self.assertLogs(
+                       "app.services.inspection_submission", level="ERROR"
+                   ):
+            response = self.api.post("/inspections", files={"image": (path.name, path.read_bytes(), "image/jpeg")})
+        self.assertEqual(response.status_code, 202, response.text)
+        inspection_id = response.json()["id"]
+        route = f"/inspections/{inspection_id}"
+        self.assertEqual(self.api.get(route).json()["status"], "PENDING")
+        self.assertTrue((self.storage / f"{inspection_id}.image").is_file())
+        return inspection_id, route
+
+    def requeue(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from worker.requeue import main
+
+        output = StringIO()
+        with patch("sys.argv", ["worker.requeue"]), redirect_stdout(output):
+            main()
+        return output.getvalue()
+
+    def test_recover_publish_failure_and_ignore_duplicate_delivery(self):
+        from celery.signals import task_postrun
+        from sqlalchemy import text
+
+        from worker.celery_app import INSPECTION_TASK, publish_inspection
+
+        inspection_id, route = self.submit_with_publish_failure()
+        handled = []
+
+        def count_delivery(sender=None, args=None, **kwargs):
+            if sender.name == INSPECTION_TASK and args and args[0] == inspection_id:
+                handled.append(1)
+
+        task_postrun.connect(count_delivery, weak=False)
+        try:
+            self.assertIn("Published 1 inspection job(s).", self.requeue())
+            self.assertEqual(self.completed(route)["attempts"], 1)
+            publish_inspection(inspection_id)
+            wait_for(lambda: len(handled) == 2, "Celery consumed the duplicate delivery")
+        finally:
+            task_postrun.disconnect(count_delivery)
+        self.assertEqual(self.completed(route)["attempts"], 1)
+        with self.engine.connect() as connection:
+            count = connection.execute(text(
+                "SELECT count(*) FROM inspection_results WHERE inspection_id = :inspection_id"
+            ), {"inspection_id": inspection_id}).scalar_one()
+        self.assertEqual(count, 1)
+
+    def test_requeue_recovers_only_expired_worker_claim(self):
+        from uuid import UUID
+
+        from sqlalchemy import text
+
+        from app.repositories.inspections import claim_inspection
+        from worker.tasks import session_factory
+
+        inspection_id, route = self.submit_with_publish_failure()
+        with session_factory().begin() as session:
+            self.assertEqual(claim_inspection(session, UUID(inspection_id)), 1)
+        self.assertEqual(self.api.get(route).json()["status"], "RUNNING")
+        self.assertIn("Published 0 inspection job(s).", self.requeue())
+        with self.engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE inspection_jobs SET lease_expires_at = now() - interval '1 second' "
+                "WHERE id = :inspection_id"
+            ), {"inspection_id": inspection_id})
+        self.assertIn("Published 1 inspection job(s).", self.requeue())
+        self.assertEqual(self.completed(route)["attempts"], 2)
+
+    def test_transient_inference_error_is_retried(self):
+        from worker.tasks import classifier
+
+        _, route = self.submit_with_publish_failure()
+        model = classifier()
+        predict = model.predict
+        calls = []
+
+        def fail_once(image):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("simulated transient inference error")
+            return predict(image)
+
+        with patch.object(model, "predict", side_effect=fail_once):
+            self.assertIn("Published 1 inspection job(s).", self.requeue())
+            recovered = self.completed(route)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(recovered["attempts"], 2)
+        self.assertIsNone(recovered["error_code"])
+
     def test_upload_store_and_reopen_detection_results(self):
         from PIL import Image
         from sqlalchemy import text
