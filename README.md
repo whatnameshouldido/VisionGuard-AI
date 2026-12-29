@@ -356,6 +356,30 @@ Streamlit의 업로드와 이력 위젯을 조작해 두 사진의 분류·결�
 
 이어서 API·작업자용 이미지와 Streamlit 이미지를 빌드하고, 실제 Compose 서비스가 준비될 때까지 기다립니다. 검사 사진을 API에 올려 ONNX 분류, YOLO 탐지, 결함 미리보기의 조회를 확인합니다. 서비스 상태와 로그는 실행 결과에서 확인할 수 있습니다. [워크플로 실행 목록](https://github.com/whatnameshouldido/VisionGuard-AI/actions/workflows/inspection-ci.yml)
 
+## PostgreSQL 백업과 복원
+
+검사 DB의 `inspection.dump`와 검사 이미지 볼륨의 `uploads.tar.gz`를 함께 보관합니다. DB에는 검사 판정·점수·이력·결함 좌표가 있고, 볼륨에는 미리보기 JPEG와 아직 처리 중인 업로드 파일이 있습니다.
+
+원본 환경에서 진행 중인 검사가 끝나면 쓰기 서비스만 멈추고 백업합니다. PostgreSQL 컨테이너는 실행 상태로 둡니다.
+
+```powershell
+docker compose -p visionguard stop dashboard api worker
+python -m scripts.inspection_backup backup artifacts/backups/inspection-01 --project visionguard
+docker compose -p visionguard up -d --wait
+```
+
+복원은 별도 Compose 프로젝트의 빈 PostgreSQL과 빈 업로드 볼륨에서 수행합니다. 같은 PC에서 원본도 켜 둘 수 있도록 복원 환경에는 다른 포트를 설정합니다. 백업과 동일한 Compose 이미지와 모델 디렉토리를 준비합니다.
+
+```powershell
+$env:VISIONGUARD_API_PORT = '8002'
+$env:VISIONGUARD_DASHBOARD_PORT = '8503'
+docker compose -p visionguard-restore up -d --wait postgres
+python -m scripts.inspection_backup restore artifacts/backups/inspection-01 --project visionguard-restore
+docker compose -p visionguard-restore up -d --wait
+```
+
+[복원 환경의 검사 화면](http://127.0.0.1:8503/)에서 이력으로 이동해 기존 검사 ID의 판정·점수와 결함 상자를 확인합니다. PostgreSQL 복원은 한 트랜잭션으로 실행되며, 파일 복원까지 성공한 뒤 서비스를 시작합니다. 파일 복원 단계에서 실패하면 새 빈 프로젝트에서 같은 백업으로 다시 실행합니다. [PostgreSQL 복원 옵션](https://www.postgresql.org/docs/16/app-pgrestore.html)
+
 ## 검사 처리량과 응답 지연
 
 1·10·100·500장의 로컬 CPU 검사에서 API 접수 응답과 백그라운드 완료를 각각 측정합니다. 100장과 500장은 일괄 API의 요청당 10장 제한에 맞춰 나눠 접수합니다. [측정 결과와 재현 방법](docs/inspection-throughput.md)

@@ -143,3 +143,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 12주차 첫 작업으로 [Docker Compose 실행 구성](./compose.yaml)을 추가했다. PostgreSQL, Redis, Alembic, FastAPI, Celery, Streamlit의 시작 순서와 상태 확인을 구성하고, 업로드 파일과 결함 미리보기를 API와 작업자가 공유하도록 했다. Compose CLI 구성 검증을 완료했다.
 
 [GitHub Actions 검사 워크플로](./.github/workflows/inspection-ci.yml)를 추가했다. 합성 이미지와 테스트 전용 가중치로 PostgreSQL·Redis 통합 테스트를 실행한 뒤, Docker 이미지 빌드, Compose 기동과 검사 결과 조회를 검증한다.
+
+[PostgreSQL 백업·복원](./README.md#postgresql-백업과-복원)을 추가했다. DB 덤프와 이미지 볼륨을 백업하고 별도 Compose 프로젝트에서 복원한다. GitHub Actions에서 원본과 복원 환경의 검사 상세, 이력, 결함 JPEG를 비교한다.

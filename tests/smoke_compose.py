@@ -42,6 +42,7 @@ def check(path: Path, api_url: str, dashboard_url: str):
                 raise RuntimeError("Defect preview is not a JPEG.")
             image.verify()
         print(f"Compose smoke test passed: {job['id']} · ONNX Runtime · scratch preview")
+        return job, preview.content
 
 
 def main():
