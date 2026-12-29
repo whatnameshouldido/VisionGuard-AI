@@ -161,6 +161,29 @@ docker compose -p $project exec -T api python -m alembic current --check-heads
 
 GitHub Actions도 빈 PostgreSQL에서 마이그레이션 버전을 확인하고 Chromium에서 사진 선택, 검사 시작, 결과 표시와 새로고침을 검증합니다. 실행 상세의 **Artifacts**에서 `predeploy-browser` 화면을 확인할 수 있습니다. [검사 워크플로](https://github.com/whatnameshouldido/VisionGuard-AI/actions/workflows/inspection-ci.yml)
 
+### Lightsail 공개 데모
+
+Lightsail 서울 리전의 Ubuntu VM에 Docker Engine과 Compose를 설치합니다. 저장소를 내려받고 분류 ONNX와 선택한 YOLO 가중치를 위의 Compose 모델 경로에 배치합니다. 데모 도메인의 DNS를 VM의 고정 IP에 연결하고, Lightsail 방화벽에서 HTTP·HTTPS를 허용합니다. SSH는 운영자 IP로 제한합니다. [Lightsail 방화벽 설정](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html)
+
+서버의 저장소 루트에 `.env.demo`를 만들고 다음 값을 지정합니다. DB 비밀번호에는 URL에 그대로 넣을 수 있는 문자(예를 들어 임의로 생성한 16진수)를 사용하고, 데모 키는 별도의 임의 32자 이상 값으로 설정합니다.
+
+```dotenv
+VISIONGUARD_DEMO_DB_PASSWORD=replace-with-random-hex-password
+VISIONGUARD_DEMO_KEY=replace-with-a-separate-random-64-character-key
+VISIONGUARD_DEMO_HOST=demo.example.com
+VISIONGUARD_COMPOSE_DEFECT_CHECKPOINT=/models/apple-defects.pt
+```
+
+```bash
+chmod 600 .env.demo
+docker compose --env-file .env.demo -f compose.yaml -f compose.demo.yaml --profile public up --build -d --wait
+docker compose --env-file .env.demo -f compose.yaml -f compose.demo.yaml --profile public ps --all
+```
+
+공개 주소를 열기 전에 HTTPS로 로그인 없는 접속과 검사 시작을 확인합니다. 사진을 올린 탭에서 결과 URL을 복사해 시크릿 창에서 열었을 때 해당 검사 조회가 거절되고, 시크릿 창의 이력에도 나타나지 않는지 확인합니다. 데모는 `visionguard-demo`의 분리된 볼륨과 `visionguard_demo` DB를 사용합니다. FastAPI는 Compose 네트워크 안에서만 접근할 수 있고, 전체 통계·CSV·모델 버전 목록·담당자 재검토는 데모 모드에서 차단합니다.
+
+방문자는 열린 탭의 Streamlit 세션에서 자신이 올린 검사만 볼 수 있습니다. 탭을 새로고침하면 새 세션이 시작됩니다. 요청당 최대 3장, 파일당 5 MiB와 2천만 픽셀, 세션당 최근 1시간 12장, 전체 최근 1분 60장을 허용합니다. [Streamlit 세션 동작](https://docs.streamlit.io/develop/api-reference/caching-and-state/st.session_state)
+
 ### 네이티브 실행
 
 Python 3.11, 실행 중인 PostgreSQL과 Redis, 학습 체크포인트가 필요합니다. 원본 이미지와 가중치는 Git에 제외되어 있습니다. 가중치가 없다면 아래 [모델 학습](#모델-학습) 절차로 생성합니다.

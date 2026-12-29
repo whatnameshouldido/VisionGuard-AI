@@ -98,6 +98,31 @@ jobs:
         run: python -m tests.smoke_compose artifacts/ci-fixtures/scratch.jpg
       - name: 검사 백업·복원 및 이전 결과 조회
         run: python -m tests.verify_compose_restore artifacts/ci-fixtures/scratch.jpg
+      - name: 공개 데모 DB·세션 격리와 업로드 한도
+        env:
+          VISIONGUARD_DEMO_KEY: ci-only-demo-key-not-used-outside-this-run
+          VISIONGUARD_DEMO_DB_PASSWORD: ci-local-demo
+          VISIONGUARD_DASHBOARD_PORT: 8512
+        run: |
+          demo=(docker compose -f compose.yaml -f compose.demo.yaml -p visionguard-demo-ci)
+          "${demo[@]}" config --quiet
+          "${demo[@]}" up --no-build -d --wait --wait-timeout 180
+          "${demo[@]}" exec -T postgres psql -U visionguard -d visionguard_demo -XAt -v ON_ERROR_STOP=1 \
+            -c 'SELECT current_database()' | grep -qx visionguard_demo
+          test -z "$("${demo[@]}" port api 8000 2>/dev/null || true)"
+          python -m tests.verify_demo_browser artifacts/ci-fixtures/scratch.jpg
+          "${demo[@]}" exec -T dashboard python - "$(base64 -w0 artifacts/ci-fixtures/scratch.jpg)" < tests/verify_demo_api.py
+        # The demo provisions its own volumes. This step always removes that disposable stack.
+      - name: 공개 데모 테스트 자원 정리
+        if: always()
+        env:
+          VISIONGUARD_DEMO_KEY: ci-only-demo-key-not-used-outside-this-run
+          VISIONGUARD_DEMO_DB_PASSWORD: ci-local-demo
+          VISIONGUARD_DASHBOARD_PORT: 8512
+        run: |
+          demo=(docker compose -f compose.yaml -f compose.demo.yaml -p visionguard-demo-ci)
+          "${demo[@]}" logs --no-color --tail 70
+          "${demo[@]}" down --volumes
       - name: Compose 상태와 로그
         if: always()
         run: |

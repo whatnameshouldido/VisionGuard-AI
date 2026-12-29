@@ -1,0 +1,6 @@
+{$VISIONGUARD_DEMO_HOST} {
+	request_body {
+		max_size 6MB
+	}
+	reverse_proxy dashboard:8501
+}

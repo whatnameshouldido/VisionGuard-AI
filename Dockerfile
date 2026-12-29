@@ -10,6 +10,7 @@ COPY requirements-ui.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-ui.txt
 COPY app/views ./app/views
 COPY app/__init__.py ./app/__init__.py
+COPY app/core/__init__.py app/core/demo.py ./app/core/
 USER visionguard
 
 FROM base AS runtime

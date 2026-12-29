@@ -15,11 +15,17 @@ class InvalidImageError(ValueError):
     """The input is not a readable JPEG or PNG."""
 
 
-def read_rgb(image_source):
+class ImagePixelLimitError(InvalidImageError):
+    """The image exceeds the maximum decoded size."""
+
+
+def read_rgb(image_source, *, max_pixels: int | None = None):
     try:
         with Image.open(image_source) as image:
             if image.format not in ("JPEG", "PNG"):
                 raise InvalidImageError("Only JPEG and PNG images are supported.")
+            if max_pixels is not None and image.width * image.height > max_pixels:
+                raise ImagePixelLimitError("Image exceeds the decoded size limit.")
             return to_rgb(image)
     except (OSError, SyntaxError, Image.DecompressionBombError) as error:
         raise InvalidImageError("Could not read a valid JPEG or PNG image.") from error

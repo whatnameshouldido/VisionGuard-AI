@@ -147,3 +147,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 [PostgreSQL 백업·복원](./README.md#postgresql-백업과-복원)을 추가했다. DB 덤프와 이미지 볼륨을 백업하고 별도 Compose 프로젝트에서 복원한다. GitHub Actions에서 원본과 복원 환경의 검사 상세, 이력, 결함 JPEG를 비교한다.
 
 [배포 전 점검 절차](./README.md#배포-전-새-환경-점검)를 추가했다. 빈 DB로 Compose를 시작해 마이그레이션 완료와 최신 버전을 확인한 뒤, 실제 Chromium에서 Streamlit 사진 업로드, 결과 표시 및 같은 검사 ID의 새로고침을 검증한다.
+
+[Lightsail 공개 데모 구성](./compose.demo.yaml)을 추가했다. 데모 전용 DB와 프로젝트 볼륨을 쓰고, 세션별 검사 상세·이력·미리보기 접근과 업로드 할당량을 서버에서 확인한다.

@@ -32,6 +32,7 @@ class InspectionJob(Base):
             name="ck_inspection_jobs_status",
         ),
         Index("ix_inspection_jobs_created_at_id", "created_at", "id"),
+        Index("ix_inspection_jobs_demo_session_created", "demo_session_digest", "created_at"),
         UniqueConstraint("batch_id", "batch_position", name="uq_inspection_jobs_batch_position"),
         CheckConstraint(
             "(batch_id IS NULL AND batch_position IS NULL) OR "
@@ -44,6 +45,7 @@ class InspectionJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     image_filename: Mapped[str]
     image_size_bytes: Mapped[int]
+    demo_session_digest: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(server_default="PENDING")
     attempts: Mapped[int] = mapped_column(server_default="0")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

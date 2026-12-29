@@ -1,10 +1,12 @@
 import os
 from datetime import date
+from secrets import token_hex
 from typing import BinaryIO
 from uuid import UUID
 
 import httpx
 
+from app.core.demo import demo_enabled, demo_key
 
 class InspectionAPIError(Exception):
     def __init__(self, message: str, *, status_code: int | None = None):
@@ -14,6 +16,15 @@ class InspectionAPIError(Exception):
 
 def request_api(method: str, path: str, **kwargs) -> httpx.Response:
     base_url = os.environ.get("VISIONGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+    if demo_enabled():
+        import streamlit as st
+
+        if "inspection_demo_session" not in st.session_state:
+            st.session_state.inspection_demo_session = token_hex(32)
+        kwargs["headers"] = {
+            "X-VisionGuard-Demo-Key": demo_key(),
+            "X-VisionGuard-Demo-Session": st.session_state.inspection_demo_session,
+        }
     try:
         response = httpx.request(
             method, f"{base_url}/api/v1/{path}", timeout=httpx.Timeout(30, connect=3), **kwargs
@@ -30,7 +41,16 @@ def request_api(method: str, path: str, **kwargs) -> httpx.Response:
         if response.status_code == 404:
             message = "해당 검사 ID를 찾을 수 없습니다."
         elif response.status_code == 413:
-            message = "파일 크기 제한을 초과했습니다."
+            message = (
+                "데모 업로드의 파일 수, 용량 또는 이미지 크기 제한을 초과했습니다."
+                if demo_enabled() else "파일 크기 제한을 초과했습니다."
+            )
+        elif response.status_code == 429:
+            message = (
+                "이 세션의 시간당 업로드 한도에 도달했습니다."
+                if detail == "demo_quota_session"
+                else "현재 데모 접수량이 많습니다. 잠시 뒤 다시 시도해 주세요."
+            )
         elif isinstance(detail, dict) and isinstance(detail.get("file_index"), int):
             message = f"{detail['file_index'] + 1}번째 이미지 파일을 확인해 주세요."
         elif "files" in kwargs and response.status_code in (400, 422):

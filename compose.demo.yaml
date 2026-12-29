@@ -1,0 +1,45 @@
+name: visionguard-demo
+
+x-demo-database: &demo-database
+  VISIONGUARD_DATABASE_URL: postgresql+psycopg://visionguard:${VISIONGUARD_DEMO_DB_PASSWORD:?Set VISIONGUARD_DEMO_DB_PASSWORD}@postgres:5432/visionguard_demo
+
+x-demo-access: &demo-access
+  VISIONGUARD_DEMO_MODE: "1"
+  VISIONGUARD_DEMO_KEY: ${VISIONGUARD_DEMO_KEY:?Set VISIONGUARD_DEMO_KEY}
+
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: visionguard_demo
+      POSTGRES_PASSWORD: ${VISIONGUARD_DEMO_DB_PASSWORD:?Set VISIONGUARD_DEMO_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "visionguard", "-d", "visionguard_demo"]
+  migrate:
+    environment: *demo-database
+  api:
+    environment:
+      <<: [*demo-database, *demo-access]
+    ports: !reset []
+  worker:
+    environment: *demo-database
+  dashboard:
+    environment: *demo-access
+  proxy:
+    image: caddy:2-alpine
+    profiles: ["public"]
+    environment:
+      VISIONGUARD_DEMO_HOST: ${VISIONGUARD_DEMO_HOST:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      dashboard:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

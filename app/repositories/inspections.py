@@ -62,8 +62,10 @@ def finish_attempt(session: Session, inspection_id: UUID, attempt: int, status: 
     return updated is not None
 
 
-def get_inspection(session: Session, inspection_id: UUID, *, lock: bool = False):
+def get_inspection(session: Session, inspection_id: UUID, *, lock: bool = False, owner: str | None = None):
     query = select(InspectionJob, InspectionResult).outerjoin(InspectionResult)
+    if owner is not None:
+        query = query.where(InspectionJob.demo_session_digest == owner)
     if lock:
         query = query.with_for_update(of=InspectionJob)
     return session.execute(query.where(InspectionJob.id == inspection_id)).one_or_none()
@@ -113,6 +115,7 @@ def list_inspections(
     status: InspectionStatus | None = None,
     filename: str | None = None,
     review_pending: bool = False,
+    owner: str | None = None,
 ):
     query = (
         select(InspectionJob, InspectionResult)
@@ -122,6 +125,8 @@ def list_inspections(
         .offset(offset)
     )
     query = filter_inspections(query, status=status, filename=filename, review_pending=review_pending)
+    if owner is not None:
+        query = query.where(InspectionJob.demo_session_digest == owner)
     return session.execute(query).all()
 
 
@@ -142,7 +147,7 @@ def filter_inspections(query, *, status=None, filename=None, review_pending=Fals
     return query
 
 
-def get_batch_inspections(session: Session, batch_id: UUID):
+def get_batch_inspections(session: Session, batch_id: UUID, *, owner: str | None = None):
     query = (
         select(InspectionBatch, InspectionJob, InspectionResult)
         .join(InspectionJob, InspectionJob.batch_id == InspectionBatch.id)
@@ -150,6 +155,8 @@ def get_batch_inspections(session: Session, batch_id: UUID):
         .where(InspectionBatch.id == batch_id)
         .order_by(InspectionJob.batch_position)
     )
+    if owner is not None:
+        query = query.where(InspectionJob.demo_session_digest == owner)
     return session.execute(query).all()
 
 

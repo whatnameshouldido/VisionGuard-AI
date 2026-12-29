@@ -1,16 +1,17 @@
 from datetime import date, datetime, time, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from app.controllers.demo import require_management
 from app.controllers.inspections import DatabaseSession
 from app.models.inspections import InspectionStatus
 from app.repositories.inspection_reports import export_rows, summary_rows
 from app.services.inspection_reporting import KST, csv_chunks, summarize
 
 
-router = APIRouter(prefix="/api/v1", tags=["inspection reports"])
+router = APIRouter(prefix="/api/v1", tags=["inspection reports"], dependencies=[Depends(require_management)])
 
 
 def date_bounds(date_from: date | None, date_to: date | None):

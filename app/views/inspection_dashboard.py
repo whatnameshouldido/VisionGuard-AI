@@ -1,9 +1,11 @@
+from base64 import b64encode
 from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from app.core.demo import DEMO_FILE_MIB, DEMO_MAX_FILES, DEMO_SESSION_IMAGES_PER_HOUR, demo_enabled
 from app.views.inspection_api import (
     InspectionAPIError, download_inspections, inspection_defect_preview, inspection_history, inspection_reviews,
     inspection_status, inspection_summary, submit_images, submit_review,
@@ -41,23 +43,25 @@ ERROR_LABELS = {
 
 
 def show_upload():
+    max_files = DEMO_MAX_FILES if demo_enabled() else MAX_FILES
+    max_file_mib = DEMO_FILE_MIB if demo_enabled() else MAX_FILE_BYTES // (1024 * 1024)
     st.header("이미지 업로드")
     with st.form("inspection_upload"):
         images = st.file_uploader(
             "사과 사진 선택",
             type=["jpg", "jpeg", "png"],
             accept_multiple_files=True,
-            max_upload_size=10,
-            help="한 번에 최대 10장, 파일당 10 MiB까지 올릴 수 있습니다.",
+            max_upload_size=max_file_mib,
+            help=f"한 번에 최대 {max_files}장, 파일당 {max_file_mib} MiB까지 올릴 수 있습니다.",
         )
         submitted = st.form_submit_button("검사 시작", type="primary")
     if not submitted:
         return
-    if not 1 <= len(images) <= MAX_FILES:
-        st.error("이미지를 1장 이상, 최대 10장 선택해 주세요.")
+    if not 1 <= len(images) <= max_files:
+        st.error(f"이미지를 1장 이상, 최대 {max_files}장 선택해 주세요.")
         return
-    if any(not 0 < image.size <= MAX_FILE_BYTES for image in images):
-        st.error("빈 파일과 10 MiB를 초과하는 파일은 접수할 수 없습니다.")
+    if any(not 0 < image.size <= max_file_mib * 1024 * 1024 for image in images):
+        st.error(f"빈 파일과 {max_file_mib} MiB를 초과하는 파일은 접수할 수 없습니다.")
         return
     try:
         with st.spinner("검사를 접수하는 중입니다."):
@@ -153,7 +157,13 @@ def show_defects(job: dict):
         except InspectionAPIError:
             st.warning("결함 위치 이미지를 불러오지 못했습니다.")
         else:
-            st.image(preview, caption="파란색 상자 · 긁힘 / 주황색 상자 · 해충 피해", width="content")
+            caption = "파란색 상자 · 긁힘 / 주황색 상자 · 해충 피해"
+            if demo_enabled():
+                data = b64encode(preview).decode("ascii")
+                st.html(f'<img src="data:image/jpeg;base64,{data}" alt="결함 위치" style="max-width:100%">')
+                st.caption(caption)
+            else:
+                st.image(preview, caption=caption, width="content")
     st.dataframe([
         {
             "상자 번호": number,
@@ -245,7 +255,9 @@ def show_history():
             format_func=lambda value: STATUS_LABELS.get(value, "전체"),
             key="history_filter_status",
         )
-        draft_review_pending = st.checkbox("재검토 대기만 보기", key="history_filter_review_pending")
+        draft_review_pending = (
+            False if demo_enabled() else st.checkbox("재검토 대기만 보기", key="history_filter_review_pending")
+        )
         if st.form_submit_button("검색", type="primary"):
             status, filename = draft_status, draft_filename.strip()
             review_pending = draft_review_pending
@@ -295,7 +307,8 @@ def show_history():
         params["status"] = status
     if filename:
         params["filename"] = filename
-    show_csv_download("history", params)
+    if not demo_enabled():
+        show_csv_download("history", params)
 
 
 def show_csv_download(view: str, params: dict):
@@ -408,7 +421,7 @@ def show_inspection(reference: str):
             show_results(snapshot, kind)
             if kind == "inspections" and snapshot["status"] == "SUCCEEDED":
                 show_defects(snapshot)
-                if snapshot.get("sorting_decision") == "REVIEW_REQUIRED":
+                if not demo_enabled() and snapshot.get("sorting_decision") == "REVIEW_REQUIRED":
                     show_review(str(inspection_id))
         elif st.session_state.stop_polling and not refresh:
             st.warning("해당 검사 ID를 찾을 수 없습니다.")
@@ -430,7 +443,10 @@ def show_inspection(reference: str):
 
 st.set_page_config(page_title="VisionGuard AI · 사과 검사", layout="wide")
 st.title("VisionGuard AI")
-view = st.radio("화면", ("검사", "이력", "통계"), key="dashboard_view", horizontal=True, label_visibility="collapsed")
+pages = ("검사", "이력") if demo_enabled() else ("검사", "이력", "통계")
+if demo_enabled():
+    st.caption(f"이 탭에서 올린 검사만 볼 수 있습니다. 세션당 시간당 최대 {DEMO_SESSION_IMAGES_PER_HOUR}장입니다.")
+view = st.radio("화면", pages, key="dashboard_view", horizontal=True, label_visibility="collapsed")
 if view == "이력":
     show_history()
 elif view == "통계":
