@@ -28,7 +28,7 @@ def verify(image: Path, dashboard: str):
 
         owner.get_by_text("이력", exact=True).click()
         expect(owner.get_by_role("heading", name="검사 이력")).to_be_visible()
-        expect(owner.get_by_test_id("stDataFrame")).to_be_visible()
+        expect(owner.get_by_text("상세 결과를 볼 검사", exact=True)).to_be_visible()
         browser.close()
     print("Demo browser passed: a second browser session cannot open the same inspection URL")
 
