@@ -32,6 +32,22 @@ class InspectionIntegrationTest(unittest.TestCase):
         self.assertFalse(dashboard.exception)
         return dashboard
 
+    def test_readiness_reports_database_availability(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from app.main import app
+
+        ready = self.api.get("/health/ready")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {"status": "ready"})
+        offline = create_engine(self.engine.url.set(port=1), connect_args={"connect_timeout": 2})
+        self.addCleanup(offline.dispose)
+        with patch.object(app.state, "session_factory", sessionmaker(bind=offline)):
+            unavailable = self.api.get("/health/ready")
+        self.assertEqual(unavailable.status_code, 503)
+        self.assertEqual(unavailable.json(), {"detail": "Database unavailable."})
+
     def click(self, dashboard, label):
         next(button for button in dashboard.button if button.label == label).click().run()
         self.assertFalse(dashboard.exception)

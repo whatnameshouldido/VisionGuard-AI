@@ -115,6 +115,30 @@ VisionGuard-AI/
 
 ## 실행 방법
 
+### Docker Compose로 실행
+
+Linux 컨테이너를 실행할 수 있는 Docker Engine과 Compose가 필요합니다. 검사 분류에 쓸 `artifacts/models/apple-classifier.onnx`를 준비합니다. 파일이 없다면 아래 3단계의 가중치 변환 명령으로 만들 수 있습니다.
+
+```powershell
+docker compose up --build -d --wait
+docker compose ps --all
+```
+
+PostgreSQL과 Redis가 준비되면 Alembic으로 DB를 갱신하고, API와 작업자가 준비된 뒤 Streamlit을 시작합니다. [검사 화면](http://127.0.0.1:8502/) · [API 문서](http://127.0.0.1:8001/docs)
+
+표면 결함 탐지도 사용하려면 YOLOv8n 가중치를 `artifacts/models/apple-defects.pt`에 두고 실행 전에 환경 변수를 지정합니다.
+
+```powershell
+$env:VISIONGUARD_COMPOSE_DEFECT_CHECKPOINT = '/models/apple-defects.pt'
+docker compose up --build -d --wait
+```
+
+모델 디렉토리는 읽기 전용으로 연결합니다. DB, Redis와 검사 이미지는 각 Docker 볼륨에 저장하며 `docker compose down`으로 컨테이너를 종료해도 볼륨에 남습니다. 네이티브 실행 환경이 같은 포트를 사용 중이면 `VISIONGUARD_API_PORT`와 `VISIONGUARD_DASHBOARD_PORT`로 Compose의 호스트 포트를 변경할 수 있습니다.
+
+서비스 시작 상태는 `docker compose ps --all`, 상세 로그는 `docker compose logs migrate api worker dashboard`로 확인합니다. 로컬 PostgreSQL 초기화 비밀번호를 변경하려면 첫 실행 전에 영문·숫자·하이픈으로 된 `VISIONGUARD_DB_PASSWORD`를 지정합니다. [Compose 시작 순서](https://docs.docker.com/compose/how-tos/startup-order/)
+
+### 네이티브 실행
+
 Python 3.11, 실행 중인 PostgreSQL과 Redis, 학습 체크포인트가 필요합니다. 원본 이미지와 가중치는 Git에 제외되어 있습니다. 가중치가 없다면 아래 [모델 학습](#모델-학습) 절차로 생성합니다.
 
 ### 1. 실행 환경 준비
