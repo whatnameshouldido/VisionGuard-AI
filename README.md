@@ -137,6 +137,30 @@ docker compose up --build -d --wait
 
 서비스 시작 상태는 `docker compose ps --all`, 상세 로그는 `docker compose logs migrate api worker dashboard`로 확인합니다. 로컬 PostgreSQL 초기화 비밀번호를 변경하려면 첫 실행 전에 영문·숫자·하이픈으로 된 `VISIONGUARD_DB_PASSWORD`를 지정합니다. [Compose 시작 순서](https://docs.docker.com/compose/how-tos/startup-order/)
 
+#### 배포 전 새 환경 점검
+
+저장소 루트에서 위 경로의 ONNX와 YOLOv8n 가중치를 준비합니다. 새 프로젝트 이름과 별도 포트를 사용하면 기존 검사 환경을 켜 둔 채 빈 DB와 볼륨에서 점검할 수 있습니다.
+
+```powershell
+$project = 'visionguard-predeploy-' + (Get-Date -Format 'yyyyMMddHHmmss')
+$env:VISIONGUARD_API_PORT = '8011'
+$env:VISIONGUARD_DASHBOARD_PORT = '8512'
+$env:VISIONGUARD_COMPOSE_DEFECT_CHECKPOINT = '/models/apple-defects.pt'
+
+docker compose -p $project config --quiet
+docker compose -p $project up --build -d --wait --wait-timeout 180
+docker compose -p $project ps --all
+docker compose -p $project logs migrate
+docker compose -p $project exec -T api python -m alembic current --check-heads
+```
+
+1. `migrate`가 종료 코드 0으로 끝나고 API·작업자·Streamlit이 준비 상태인지 확인합니다. `alembic current --check-heads`는 DB가 현재 코드의 최신 마이그레이션까지 적용됐는지 확인합니다.
+2. [점검용 검사 화면](http://127.0.0.1:8512/)에서 JPEG 또는 PNG 사진 한 장을 선택하고 **검사 시작**을 누릅니다.
+3. **검사 완료 · 1/1장 처리**가 표시되면 **파일별 결과**에서 판정, 모델 점수와 자동 선별을 확인합니다. 결함을 탐지한 사진은 **표면 결함 탐지**에서 번호가 붙은 상자와 점수를 확인합니다.
+4. 결과 페이지를 새로고침하고 같은 검사 ID와 결과가 표시되는지 확인합니다. 점검을 마치면 `docker compose -p $project down`으로 컨테이너를 종료합니다.
+
+GitHub Actions도 빈 PostgreSQL에서 마이그레이션 버전을 확인하고 Chromium에서 사진 선택, 검사 시작, 결과 표시와 새로고침을 검증합니다. 실행 상세의 **Artifacts**에서 `predeploy-browser` 화면을 확인할 수 있습니다. [검사 워크플로](https://github.com/whatnameshouldido/VisionGuard-AI/actions/workflows/inspection-ci.yml)
+
 ### 네이티브 실행
 
 Python 3.11, 실행 중인 PostgreSQL과 Redis, 학습 체크포인트가 필요합니다. 원본 이미지와 가중치는 Git에 제외되어 있습니다. 가중치가 없다면 아래 [모델 학습](#모델-학습) 절차로 생성합니다.
