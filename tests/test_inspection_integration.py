@@ -17,10 +17,12 @@ MAX_BYTES = 10 * 1024 * 1024
 class InspectionIntegrationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.samples = Path(os.environ.get("VISIONGUARD_TEST_SAMPLES", ROOT / "data/processed/ssda-v1/images/val"))
-        for name in ("23945062_20211025_222546_146.jpg", "23945062_20211025_204433_658.jpg"):
-            if not (cls.samples / name).is_file():
-                raise FileNotFoundError(f"Integration test image is missing: {cls.samples / name}")
+        samples = Path(os.environ.get("VISIONGUARD_TEST_SAMPLES", ROOT / "data/processed/ssda-v1/images/val"))
+        cls.scratch_image = Path(os.environ.get("VISIONGUARD_TEST_SCRATCH_IMAGE", samples / "23945062_20211025_222546_146.jpg"))
+        cls.pest_image = Path(os.environ.get("VISIONGUARD_TEST_PEST_IMAGE", samples / "23945062_20211025_204433_658.jpg"))
+        for path in (cls.scratch_image, cls.pest_image):
+            if not path.is_file():
+                raise FileNotFoundError(f"Integration test image is missing: {path}")
 
         resources = cls.enterClassContext(inspection_stack())
         cls.api, cls.engine, cls.storage = resources.api, resources.engine, resources.storage
@@ -76,7 +78,7 @@ class InspectionIntegrationTest(unittest.TestCase):
     def submit_with_publish_failure(self):
         from kombu.exceptions import OperationalError
 
-        path = self.samples / "23945062_20211025_222546_146.jpg"
+        path = self.scratch_image
         with patch("app.services.inspection_submission.publish_inspection",
                    side_effect=OperationalError("simulated broker outage")), self.assertLogs(
                        "app.services.inspection_submission", level="ERROR"
@@ -175,11 +177,11 @@ class InspectionIntegrationTest(unittest.TestCase):
         from sqlalchemy import text
 
         samples = (
-            ("23945062_20211025_222546_146.jpg", "scratch", "긁힘"),
-            ("23945062_20211025_204433_658.jpg", "pest_damage", "해충 피해"),
+            (self.scratch_image, "scratch", "긁힘"),
+            (self.pest_image, "pest_damage", "해충 피해"),
         )
         dashboard = self.dashboard()
-        self.upload(dashboard, [(name, (self.samples / name).read_bytes(), "image/jpeg") for name, _, _ in samples])
+        self.upload(dashboard, [(path.name, path.read_bytes(), "image/jpeg") for path, _, _ in samples])
         reference = dashboard.query_params["inspection"]
         if isinstance(reference, list):
             reference = reference[0]
@@ -187,7 +189,7 @@ class InspectionIntegrationTest(unittest.TestCase):
         self.assertEqual(kind, "inspection-batches")
         batch = self.completed(f"/inspection-batches/{batch_id}")
         self.assertEqual(batch["succeeded"], 2)
-        self.assertEqual([job["image_filename"] for job in batch["jobs"]], [sample[0] for sample in samples])
+        self.assertEqual([job["image_filename"] for job in batch["jobs"]], [path.name for path, _, _ in samples])
         for job, (_, label, display_label) in zip(batch["jobs"], samples):
             inspection_id = job["id"]
             with self.engine.connect() as connection:
@@ -232,7 +234,7 @@ class InspectionIntegrationTest(unittest.TestCase):
         broken = ("broken.jpg", b"\xff\xd8\xff\xe0invalid", "image/jpeg")
         empty = ("empty.png", b"", "image/png")
         large = ("large.jpg", b"x" * (MAX_BYTES + 1), "image/jpeg")
-        path = self.samples / "23945062_20211025_222546_146.jpg"
+        path = self.scratch_image
         valid = (path.name, path.read_bytes(), "image/jpeg")
         for part, expected, status in ((broken, "손상된 파일", 400), (disguised, "JPEG 또는 PNG", 400),
                                        (empty, "빈 파일", 400), (large, "10 MiB", 413)):
