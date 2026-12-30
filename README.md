@@ -403,6 +403,8 @@ Streamlit의 업로드와 이력 위젯을 조작해 두 사진의 분류·결�
 
 이어서 API·작업자용 이미지와 Streamlit 이미지를 빌드하고, 실제 Compose 서비스가 준비될 때까지 기다립니다. 검사 사진을 API에 올려 ONNX 분류, YOLO 탐지, 결함 미리보기의 조회를 확인합니다. 서비스 상태와 로그는 실행 결과에서 확인할 수 있습니다. [워크플로 실행 목록](https://github.com/whatnameshouldido/VisionGuard-AI/actions/workflows/inspection-ci.yml)
 
+**ARM64 Compose 및 모델 검증** 작업은 Oracle Cloud Ampere A1과 같은 ARM64 명령어 집합에서 실행됩니다. 두 이미지의 아키텍처와 DB 마이그레이션을 확인하고, 합성 이미지를 각각 올려 ONNX 분류, YOLO 긁힘·해충 피해 탐지와 미리보기 JPEG를 검증합니다.
+
 ## PostgreSQL 백업과 복원
 
 검사 DB의 `inspection.dump`와 검사 이미지 볼륨의 `uploads.tar.gz`를 함께 보관합니다. DB에는 검사 판정·점수·이력·결함 좌표가 있고, 볼륨에는 미리보기 JPEG와 아직 처리 중인 업로드 파일이 있습니다.

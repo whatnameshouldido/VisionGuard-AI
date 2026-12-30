@@ -149,3 +149,5 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 [배포 전 점검 절차](./README.md#배포-전-새-환경-점검)를 추가했다. 빈 DB로 Compose를 시작해 마이그레이션 완료와 최신 버전을 확인한 뒤, 실제 Chromium에서 Streamlit 사진 업로드, 결과 표시 및 같은 검사 ID의 새로고침을 검증한다.
 
 [Lightsail 공개 데모 구성](./compose.demo.yaml)을 추가했다. 데모 전용 DB와 프로젝트 볼륨을 쓰고, 세션별 검사 상세·이력·미리보기 접근과 업로드 할당량을 서버에서 확인한다.
+
+Oracle Cloud Always Free의 Ampere A1 배포를 준비하면서 GitHub Actions에 ARM64 Compose 검증을 추가했다. 이미지 아키텍처, 마이그레이션, ONNX 분류와 YOLO의 두 결함 유형을 확인한다.
