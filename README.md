@@ -6,9 +6,11 @@
 
 ## 검사 화면
 
-![Streamlit에서 이미지 업로드, 검사 진행률, ONNX 분류 결과, 모델 점수와 자동 선별이 표시된 화면](docs/images/inspection-result.png)
+![Streamlit에서 사과 사진을 업로드하고 분류 결과와 파란색 긁힘 상자, 주황색 해충 피해 상자를 확인하는 과정](docs/images/inspection-demo.gif)
 
-GitHub Actions의 Chromium에서 합성 테스트 이미지를 올려 캡처한 화면입니다. 표에 보이는 점수는 해당 검사의 예측 점수입니다. 모델 성능 지표는 [실험과 검증](#실험과-검증)에 정리했습니다. [브라우저 검증 기록](https://github.com/whatnameshouldido/VisionGuard-AI/actions/runs/52547436501)
+학습한 MobileNetV3-Small(ONNX Runtime)과 YOLOv8n으로 SSDA 검증 사진 한 장을 검사했습니다. 로컬 Streamlit에서 사진을 접수하고 분류 결과, **파란색 긁힘 상자**, **주황색 해충 피해 상자**를 확인하는 과정을 약 9초로 편집했습니다. 표의 점수는 이 사진에 대한 모델 예측 점수입니다. [전체 성능 지표](#실험과-검증)
+
+GIF에 사용한 사진은 Bui Ngoc Han Nguyen의 SSDA v1.0.0 검증 이미지 `23945063_20211025_204954_143.jpg`입니다. VisionGuard AI가 예측 상자를 추가했습니다. [원본 데이터](https://zenodo.org/records/10957715) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 ## 검사 흐름
 
