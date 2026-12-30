@@ -128,7 +128,7 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 
 모델 버전 관리의 첫 단계로 분류 가중치의 SHA-256을 검사 성공 결과에 저장한다. [검사 상세](./app/views/inspection_dashboard.py)에서 분류·탐지 해시를 확인할 수 있고, `GET /api/v1/models`에서 성공한 검사에 기록된 가중치별 사용 횟수를 조회할 수 있다.
 
-분류·결함 탐지 학습에 [MLflow 이력 기록](./README.md#mlflow-학습-이력)을 연결했다. 학습 설정, 에포크별 지표, 선택된 체크포인트와 보고서를 실험별로 남기며, 체크포인트 SHA-256으로 검사에 쓰인 버전을 확인할 수 있다.
+분류·결함 탐지 학습에 [MLflow 이력 기록](./docs/runbook.md#mlflow-학습-이력)을 연결했다. 학습 설정, 에포크별 지표, 선택된 체크포인트와 보고서를 실험별로 남기며, 체크포인트 SHA-256으로 검사에 쓰인 버전을 확인할 수 있다.
 
 [MobileNetV3-Small의 PyTorch와 ONNX Runtime 실행 비교](./docs/apple-classifier-onnx-comparison.md)를 완료했다. 테스트 60장의 판정이 모두 일치했고, CPU 1스레드 단일 이미지 추론 지연 중앙값은 PyTorch 11.16 ms, ONNX Runtime 3.45 ms였다.
 
@@ -144,10 +144,12 @@ Streamlit 이력 화면에서 저장된 단일·일괄 검사 작업을 최신�
 
 [GitHub Actions 검사 워크플로](./.github/workflows/inspection-ci.yml)를 추가했다. 합성 이미지와 테스트 전용 가중치로 PostgreSQL·Redis 통합 테스트를 실행한 뒤, Docker 이미지 빌드, Compose 기동과 검사 결과 조회를 검증한다.
 
-[PostgreSQL 백업·복원](./README.md#postgresql-백업과-복원)을 추가했다. DB 덤프와 이미지 볼륨을 백업하고 별도 Compose 프로젝트에서 복원한다. GitHub Actions에서 원본과 복원 환경의 검사 상세, 이력, 결함 JPEG를 비교한다.
+[PostgreSQL 백업·복원](./docs/runbook.md#postgresql-백업과-복원)을 추가했다. DB 덤프와 이미지 볼륨을 백업하고 별도 Compose 프로젝트에서 복원한다. GitHub Actions에서 원본과 복원 환경의 검사 상세, 이력, 결함 JPEG를 비교한다.
 
-[배포 전 점검 절차](./README.md#배포-전-새-환경-점검)를 추가했다. 빈 DB로 Compose를 시작해 마이그레이션 완료와 최신 버전을 확인한 뒤, 실제 Chromium에서 Streamlit 사진 업로드, 결과 표시 및 같은 검사 ID의 새로고침을 검증한다.
+[새 환경 실행 검증](./docs/runbook.md#새-환경에서-실행-검증) 절차를 추가했다. 빈 DB로 Compose를 시작해 마이그레이션 완료와 최신 버전을 확인한 뒤, 실제 Chromium에서 Streamlit 사진 업로드, 결과 표시 및 같은 검사 ID의 새로고침을 검증한다.
 
 [Lightsail 공개 데모 구성](./compose.demo.yaml)을 추가했다. 데모 전용 DB와 프로젝트 볼륨을 쓰고, 세션별 검사 상세·이력·미리보기 접근과 업로드 할당량을 서버에서 확인한다.
 
 Oracle Cloud Always Free의 Ampere A1 배포를 준비하면서 GitHub Actions에 ARM64 Compose 검증을 추가했다. 이미지 아키텍처, 마이그레이션, ONNX 분류와 YOLO의 두 결함 유형을 확인한다.
+
+공개 배포를 보류하고 포트폴리오 문서화에 집중한다. [README](./README.md)에 검사 화면, 시스템 구조, 설계 결정과 실험 결과를 정리하고, 명령과 상세 절차는 [실행·재현 가이드](./docs/runbook.md)에 보관한다.
